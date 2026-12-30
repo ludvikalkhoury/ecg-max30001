@@ -165,8 +165,8 @@
   .plotWrap{
     position:relative;
     flex:1;
-    background: var(--bg);
-    border:1px solid var(--border);
+    background: #100d10;
+    border:1px solid rgba(255,100,110,0.16);
     border-radius: 16px;
     overflow:hidden;
     min-height: 180px;
@@ -790,40 +790,27 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   const plotW = w - left - right;
   const plotH = h - top - bottom;
 
-  ctx.fillStyle = "#020817";
+  ctx.fillStyle = "#100d10";
   ctx.fillRect(0,0,w,h);
 
-  ctx.strokeStyle = "rgba(90,167,255,0.13)";
-  ctx.lineWidth = 1;
-  const gridX = plotW / WINDOW_SEC;
-  for (let x=left; x<=left+plotW+0.1; x+=gridX){
-    ctx.beginPath();
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, top + plotH);
-    ctx.stroke();
+  // The dots are a visual backdrop; their displacement never changes the data.
+  function drawDots(traceY = null){
+    const spacing = 18;
+    for (let x = left; x <= left + plotW; x += spacing){
+      const trace = traceY ? traceY[Math.round(x - left)] : undefined;
+      for (let dotY = top + 8; dotY <= top + plotH; dotY += spacing){
+        const distance = trace === undefined ? Infinity : dotY - trace;
+        const influence = Math.exp(-(distance * distance) / (2 * 36 * 36));
+        const shiftedY = dotY + Math.sign(distance || 1) * influence * 5;
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(255, ${Math.round(128 - 45 * influence)}, ${Math.round(135 - 52 * influence)}, ${0.17 + 0.38 * influence})`;
+        ctx.arc(x, shiftedY, 1.25 + influence * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
-  const gridY = plotH / 6;
-  for (let yGrid=top; yGrid<=top+plotH+0.1; yGrid+=gridY){
-    ctx.beginPath();
-    ctx.moveTo(left, yGrid);
-    ctx.lineTo(left + plotW, yGrid);
-    ctx.stroke();
-  }
 
-  ctx.fillStyle = "#E0E8FF";
-  ctx.font = "12px system-ui";
-
-  ctx.save();
-  ctx.translate(14, top + plotH/2);
-  ctx.rotate(-Math.PI/2);
-  ctx.textAlign = "center";
-  ctx.fillText("ECG", 0, 0);
-  ctx.restore();
-
-  ctx.textAlign = "center";
-  ctx.fillText("Time (s)", left + plotW/2, h - 8);
-
-  if (!t || !y || y.length < 2) return;
+  if (!t || !y || y.length < 2) { drawDots(); return; }
 
   // dynamic y-range 3×
   let vmin = Infinity, vmax = -Infinity;
@@ -854,18 +841,31 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
     return (sweepPhaseSec - age + WINDOW_SEC * 1000) % WINDOW_SEC;
   }
 
-  if (sweepPhaseSec !== null){
-    const cursorX = xPix(sweepPhaseSec);
-    ctx.strokeStyle = "rgba(109,255,139,0.75)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cursorX, top);
-    ctx.lineTo(cursorX, top + plotH);
-    ctx.stroke();
+  // Map the visible trace to screen columns so nearby dots respond to it.
+  const traceY = new Array(Math.ceil(plotW) + 1);
+  let previous = null;
+  for (let i = 0; i < y.length; i++){
+    const x = pointX(i);
+    if (isInSweepGap(x)) { previous = null; continue; }
+    const px = xPix(x) - left, py = yPix(y[i]);
+    if (previous && Math.abs(px - previous.x) < plotW * 0.5){
+      const steps = Math.max(1, Math.ceil(Math.abs(px - previous.x)));
+      for (let k = 0; k <= steps; k++){
+        const f = k / steps;
+        const column = Math.round(previous.x + (px - previous.x) * f);
+        if (column >= 0 && column < traceY.length) traceY[column] = previous.y + (py - previous.y) * f;
+      }
+    }
+    previous = {x: px, y: py};
   }
+  drawDots(traceY);
 
-  ctx.strokeStyle = sweepPhaseSec === null ? "#F5F5F5" : "#6DFF8B";
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "#ff4257";
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.shadowColor = "rgba(255, 48, 73, 0.45)";
+  ctx.shadowBlur = 7;
   ctx.beginPath();
   let hasPath = false;
   let prevXp = null;
@@ -883,6 +883,7 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
     hasPath = true;
   }
   if (hasPath) ctx.stroke();
+  ctx.shadowBlur = 0;
 
   if (peaksIdx && peaksIdx.length){
     ctx.lineWidth = 1.5;
