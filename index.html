@@ -460,7 +460,14 @@ function updateHud(){
     ? `Fs_in≈${fsEst.toFixed(1)} Hz  →  Fs_out=${FS_RESAMP_HZ.toFixed(1)} Hz`
     : `Fs_out=${FS_RESAMP_HZ.toFixed(1)} Hz`;
   let hrText = (hrBpm && hrBpm > 0) ? `HR: ${Math.round(hrBpm)} bpm` : "HR: -- bpm";
-  hudEl.textContent = `${fsText}   |   ${hrText}`;
+  const recent = ecgRaw.slice(-Math.max(2, Math.ceil(fsEst || 125)));
+  let rangeText = "Signal range: --";
+  if (recent.length >= 2){
+    let lo = Infinity, hi = -Infinity;
+    for (const value of recent) { if (value < lo) lo = value; if (value > hi) hi = value; }
+    rangeText = `Signal range: ${hi - lo}`;
+  }
+  hudEl.textContent = `${fsText} | ${hrText} | ${rangeText}`;
 }
 
 /* ================== BLE: SELECT DEVICE ================== */
