@@ -320,23 +320,11 @@
   .contactPrompt.is-visible { opacity:1; visibility:visible; transition:opacity .38s ease; }
   .contactPromptInner { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; gap:3px; transform:scale(.68); opacity:0; transition:transform .46s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
   .contactPrompt.is-visible .contactPromptInner { transform:scale(1); opacity:1; }
-  .contactWaves { position:relative; width:100%; height:clamp(95px, 28vw, 170px); overflow:hidden; -webkit-mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent); mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent); }
-  .contactWaves::before { content:""; position:absolute; inset:28% 8%; background:linear-gradient(100deg,#ff669d,#fbc875,#7fe5d5,#839fff,#d48cf3,#ff669d); background-size:200% 100%; filter:blur(29px); opacity:.25; animation:waveGlow 6s ease-in-out infinite alternate; }
-  .contactWaves svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; animation:waveColors 10s linear infinite; }
-  .contactWave { fill:none; stroke:url(#contactRainbow); stroke-linecap:round; vector-effect:non-scaling-stroke; transform-origin:center; transform-box:fill-box; }
-  .contactWave.glow { stroke-width:7; opacity:.23; filter:blur(5px); }
-  .contactWave.line { stroke-width:2; opacity:.85; }
-  .contactWave.w1 { animation:waveOne 4.5s ease-in-out infinite alternate; }
-  .contactWave.w2 { animation:waveTwo 5.8s ease-in-out infinite alternate; }
-  .contactWave.w3 { animation:waveThree 4s ease-in-out infinite alternate; }
-  .contactWave.w4 { animation:waveTwo 7s ease-in-out infinite alternate-reverse; opacity:.55; }
-  .contactPromptText { position:relative; margin-top:-8px; font-size:clamp(15px, 3.5vw, 18px); font-weight:650; letter-spacing:-.02em; color:#faf7fa; text-align:center; text-shadow:0 2px 12px #000; }
-  @keyframes waveOne { from { transform:translate(-3%, -8px) scaleY(.68); } to { transform:translate(3%, 8px) scaleY(1.22); } }
-  @keyframes waveTwo { from { transform:translate(4%, 8px) scaleY(1.12); } to { transform:translate(-4%, -8px) scaleY(.62); } }
-  @keyframes waveThree { from { transform:translate(-2%, 5px) scaleY(.7); } to { transform:translate(2%, -5px) scaleY(1.3); } }
-  @keyframes waveColors { to { filter:hue-rotate(360deg); } }
-  @keyframes waveGlow { from { background-position:0% 50%; opacity:.18; } to { background-position:100% 50%; opacity:.32; } }
-  @media(prefers-reduced-motion:reduce) { .contactWaves::before, .contactWaves svg, .contactWave { animation:none; } .contactPrompt, .contactPromptInner { transition:none; } }
+  .contactWaves { position:relative; width:100%; height:clamp(130px, 34vw, 205px); overflow:hidden; -webkit-mask-image:linear-gradient(90deg,transparent,black 12%,black 88%,transparent); mask-image:linear-gradient(90deg,transparent,black 12%,black 88%,transparent); }
+  .contactWaves::before { content:""; position:absolute; inset:25% 12%; background:linear-gradient(105deg,#f46e9d,#f5bf86,#80d9d3,#829bf8,#c58de4); filter:blur(35px); opacity:.15; }
+  .contactWaves canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .contactPromptText { position:relative; margin-top:-12px; font-size:clamp(14px, 3.4vw, 17px); font-weight:600; letter-spacing:-.02em; color:#f6f1f7; text-align:center; text-shadow:0 2px 16px #000; }
+  @media(prefers-reduced-motion:reduce) { .contactPrompt, .contactPromptInner { transition:none; } }
 
 </style>
 </head>
@@ -398,15 +386,7 @@
     <div class="contactPrompt" id="contactPrompt" aria-hidden="true">
       <div class="contactPromptInner">
         <div class="contactWaves" aria-hidden="true">
-          <svg viewBox="0 0 800 200" preserveAspectRatio="none">
-            <defs><linearGradient id="contactRainbow" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#ff789d"/><stop offset=".2" stop-color="#ffd18f"/><stop offset=".42" stop-color="#8be3c9"/><stop offset=".63" stop-color="#8fb9ff"/><stop offset=".82" stop-color="#d99df4"/><stop offset="1" stop-color="#ff789d"/></linearGradient></defs>
-            <path class="contactWave glow w1" d="M-80 102 C70 30 130 165 250 100 S420 30 520 102 S690 165 880 90"/>
-            <path class="contactWave line w1" d="M-80 102 C70 30 130 165 250 100 S420 30 520 102 S690 165 880 90"/>
-            <path class="contactWave glow w2" d="M-80 94 C60 150 160 35 290 103 S450 155 555 93 S700 38 880 105"/>
-            <path class="contactWave line w2" d="M-80 94 C60 150 160 35 290 103 S450 155 555 93 S700 38 880 105"/>
-            <path class="contactWave line w3" d="M-80 105 C100 72 145 125 265 100 S435 60 555 105 S730 125 880 96"/>
-            <path class="contactWave line w4" d="M-80 100 C55 110 170 65 275 101 S425 132 535 98 S715 75 880 100"/>
-          </svg>
+          <canvas id="contactWaveCanvas"></canvas>
         </div>
         <div class="contactPromptText">Place fingers on the electrodes</div>
       </div>
@@ -509,6 +489,80 @@ const countdownValue = document.getElementById("countdownValue");
 const countdownProgress = document.getElementById("countdownProgress");
 const imgPreview = document.getElementById("imgPreview");
 const contactPrompt = document.getElementById("contactPrompt");
+const contactWaveCanvas = document.getElementById("contactWaveCanvas");
+const contactWaveCtx = contactWaveCanvas.getContext("2d");
+let contactWavesActive = false;
+let contactWaveFrame = 0;
+let contactWaveLastDraw = 0;
+
+function drawContactWaves(timestamp){
+  const bounds = contactWaveCanvas.getBoundingClientRect();
+  const w = bounds.width, h = bounds.height;
+  if (!w || !h) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.max(1, Math.round(w * dpr)), ph = Math.max(1, Math.round(h * dpr));
+  if (contactWaveCanvas.width !== pw || contactWaveCanvas.height !== ph){
+    contactWaveCanvas.width = pw;
+    contactWaveCanvas.height = ph;
+  }
+  const ctx = contactWaveCtx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const time = timestamp / 1000;
+  const hue = (time * 13) % 360;
+  const gradient = ctx.createLinearGradient(0, 0, w, 0);
+  const stops = [[0,330],[.19,20],[.38,55],[.57,165],[.76,220],[1,290]];
+  for (const [position, base] of stops) gradient.addColorStop(position, `hsl(${(base + hue) % 360}, 90%, 74%)`);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let layer = 0; layer < 7; layer++){
+    const phase = time * (.68 + layer * .047) + layer * .82;
+    const breath = .8 + .2 * Math.sin(time * .58 + layer * .6);
+    ctx.beginPath();
+    for (let x = 0; x <= w + 4; x += 4){
+      const nx = (Math.min(x, w) / w - .5) * 2;
+      const envelope = Math.exp(-2.8 * nx * nx);
+      const ripple = .65 * Math.sin(nx * 4.5 - phase) + .25 * Math.sin(nx * 8 + phase * .67 + layer);
+      const y = h * .51 + h * .37 * envelope * breath * ripple + (layer - 3) * 1.1 * envelope;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(Math.min(x, w), y);
+    }
+    ctx.strokeStyle = gradient;
+    ctx.globalAlpha = .13;
+    ctx.lineWidth = 6;
+    ctx.shadowColor = "rgba(181, 135, 255, .7)";
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = .7 - layer * .055;
+    ctx.lineWidth = layer === 0 ? 1.9 : 1.1;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+function animateContactWaves(timestamp){
+  if (!contactWavesActive) return;
+  if (timestamp - contactWaveLastDraw >= 33){
+    drawContactWaves(timestamp);
+    contactWaveLastDraw = timestamp;
+  }
+  contactWaveFrame = requestAnimationFrame(animateContactWaves);
+}
+function setContactWavesActive(active){
+  if (active === contactWavesActive) return;
+  contactWavesActive = active;
+  if (!active){
+    if (contactWaveFrame) cancelAnimationFrame(contactWaveFrame);
+    contactWaveFrame = 0;
+    return;
+  }
+  drawContactWaves(performance.now());
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced) contactWaveFrame = requestAnimationFrame(animateContactWaves);
+}
+window.addEventListener("resize", () => { if (contactWavesActive) drawContactWaves(performance.now()); });
+
 
 function setStatus(s){ statusEl.textContent = "Status: " + s; }
 
@@ -549,6 +603,7 @@ function enableControls(){
   const waitingForContact = connected && streaming && contactState !== true;
   contactPrompt.classList.toggle("is-visible", waitingForContact);
   contactPrompt.setAttribute("aria-hidden", waitingForContact ? "false" : "true");
+  setContactWavesActive(waitingForContact);
   tglStream.disabled = !connected;
   tglStream.style.pointerEvents = connected ? "auto" : "none";
   tglStream.style.opacity = connected ? "1.0" : "0.45";
