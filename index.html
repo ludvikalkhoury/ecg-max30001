@@ -330,7 +330,7 @@
          style="display:none; width:100%; margin-top:10px; border-radius:12px; border:1px solid rgba(255,255,255,0.12);"
          alt="Saved ECG image preview"/>
     <a id="downloadRecording" class="btn" style="display:none; margin-top:10px; text-align:center; text-decoration:none" download>Save recording PNG</a>
-    <a id="downloadRaw" class="btn" style="display:none; margin-top:8px; text-align:center; text-decoration:none" download>Save raw ECG data</a>
+    <a id="downloadRaw" class="btn" style="display:none; margin-top:8px; text-align:center; text-decoration:none" download>Save ECG data</a>
   </div>
 
   <div class="plotWrap">
@@ -369,7 +369,6 @@ const WINDOW_SEC = 5.0;
 const UPDATE_MS = 10;
 const MAX_RAW_SAMPLES = 40000;
 const SIGNAL_SETTLE_SEC = 2.0;
-const DISPLAY_LOWPASS_HZ = 20.0;
 const SWEEP_GAP_SEC = 0.16;
 
 // Record behavior
@@ -1085,18 +1084,6 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   ctx.restore();
 }
 
-// First-order digital low-pass for the visual trace. Keep ADC samples intact.
-function lowPassForDisplay(samples, sampleRate){
-  if (!samples.length || !Number.isFinite(sampleRate) || sampleRate <= 2 * DISPLAY_LOWPASS_HZ) return samples.slice();
-  // Choose alpha for a digital -3 dB point at the requested cutoff.
-  const d = 1 - Math.cos(2 * Math.PI * DISPLAY_LOWPASS_HZ / sampleRate);
-  const alpha = Math.sqrt(d * d + 2 * d) - d;
-  const filtered = new Array(samples.length);
-  filtered[0] = samples[0];
-  for (let i = 1; i < samples.length; i++) filtered[i] = filtered[i - 1] + alpha * (samples[i] - filtered[i - 1]);
-  return filtered;
-}
-
 /* ================== Resample + update loop ================== */
 function updateLoop(){
   updateHud();
@@ -1131,7 +1118,7 @@ function updateLoop(){
   }
 
   const tWindow = tRaw.slice(start);
-  const yWindow = lowPassForDisplay(yRaw.slice(start), fsRaw);
+  const yWindow = yRaw.slice(start);
 
   const t0 = tWindow[0];
   const tShift = tWindow.map(v => v - t0); // 0..~WINDOW_SEC
@@ -1240,15 +1227,15 @@ function stopRecordingAndSaveImage(){
     return;
   }
 
-  // Preserve unfiltered ADC values. The index is not a timestamp; transport
+  // Preserve values received from the device. The index is not a timestamp; transport
   // gaps are not detectable from the existing protocol.
-  const rows = ["sample_index,raw_adc_counts,battery_percent"];
+  const rows = ["sample_index,ecg_counts_from_device,battery_percent"];
   for (let i = 0; i < n; i++) rows.push(`${i},${recEcgRaw[i]},${recBattRaw[i]}`);
   if (rawDownloadUrl) URL.revokeObjectURL(rawDownloadUrl);
   rawDownloadUrl = URL.createObjectURL(new Blob([rows.join("\n") + "\n"], {type:"text/csv"}));
   const rawLink = document.getElementById("downloadRaw");
   rawLink.href = rawDownloadUrl;
-  rawLink.download = `TinZr-ECG-raw-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+  rawLink.download = `TinZr-ECG-data-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
   rawLink.style.display = "block";
 
   setStatus("Preparing image…");
@@ -1287,10 +1274,9 @@ function stopRecordingAndSaveImage(){
   const plotH = height - top - bottom;
 
   // scaling (3× range)
-  const displayRecording = lowPassForDisplay(recEcgRaw, fsEst);
   let vmin = Infinity, vmax = -Infinity;
   for (let i=0;i<n;i++){
-    const v = displayRecording[i] * flipSign;
+    const v = recEcgRaw[i] * flipSign;
     if (v < vmin) vmin = v;
     if (v > vmax) vmax = v;
   }
@@ -1322,7 +1308,7 @@ function stopRecordingAndSaveImage(){
   c.lineWidth = 1.6;
   c.beginPath();
   for (let i=0;i<n;i++){
-    const v = displayRecording[i] * flipSign;
+    const v = recEcgRaw[i] * flipSign;
     const xp = xPix(i);
     const yp = yPix(v);
     if (i===0) c.moveTo(xp, yp);
