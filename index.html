@@ -238,14 +238,50 @@
     .plotWrap { flex-basis:240px; min-height:240px; }
   }
 
+
+  /* Soft glass surfaces and a subtle spectrum halo. */
+  :root { --bg:#0b0a0f; --text:#f6f4f8; --muted:#9a97a5; }
+  body { background:radial-gradient(ellipse 70% 28% at 50% -8%, #35213d 0%, transparent 75%), #0b0a0f; }
+  .app { max-width:680px; padding-top:calc(22px + env(safe-area-inset-top)); gap:18px; }
+  .header { padding:0 3px; align-items:center; }
+  .brandEyebrow { color:#b9aebd; text-transform:uppercase; font-size:10px; font-weight:750; letter-spacing:.18em; margin-bottom:6px; }
+  .title { font-size:clamp(29px, 6vw, 36px); letter-spacing:-.055em; font-weight:720; line-height:1.05; }
+  .battBtn { display:inline-flex; align-items:center; justify-content:center; gap:9px; width:auto; min-width:0; padding:10px 13px; border:1px solid #ffffff15; background:#ffffff0b; color:#e8e5eb; font-size:13px; font-weight:650; }
+  .batteryIcon { display:block; position:relative; width:22px; height:11px; padding:2px; border:1.5px solid #bcb7c4; border-radius:3px; }
+  .batteryIcon::after { content:""; position:absolute; left:100%; top:2px; width:2px; height:4px; background:#bcb7c4; border-radius:0 2px 2px 0; }
+  .batteryFill { display:block; width:0; height:100%; border-radius:1px; background:#b7e5c0; transition:width .3s; }
+  .panel { position:relative; background:linear-gradient(145deg,rgba(38,35,45,.96),rgba(23,21,28,.97)); border:1px solid #ffffff12; box-shadow:0 20px 60px #0004,inset 0 1px #ffffff0d; border-radius:26px; padding:18px; }
+  .panel::before { content:""; position:absolute; pointer-events:none; left:28px; right:28px; top:-1px; height:1px; background:linear-gradient(90deg,transparent,#778cff,#da80dd,#ff8d80,#f8d68a,transparent); opacity:.85; box-shadow:0 0 18px 2px #cc85dc55; }
+  .grid { grid-template-columns: minmax(0,1fr) auto; gap:10px; }
+  #btnFind { grid-column:2; grid-row:1; background:#f5f2f7; color:#1c1820; padding:0 18px; border-radius:14px; }
+  #btnFind:not(:disabled):hover { background:white; }
+  .selectLike { grid-column:1; grid-row:1; display:flex; align-items:center; padding:0 15px; background:#ffffff08; border:1px solid #ffffff0a; color:#ded9e2; }
+  .row2 { gap:1px; overflow:hidden; border-radius:16px; margin-top:12px; background:#ffffff10; }
+  .toggleWrap { min-width:0; min-height:62px; background:#25222b; padding:12px 13px; border-radius:0; }
+  .toggleWrap span { color:#ebe7ee; font-size:13px; font-weight:600; white-space:nowrap; }
+  .toggle { flex:none; width:40px; height:24px; background:#5a5660; border:0; padding:0; }
+  .knob { width:20px; height:20px; left:2px; top:2px; }
+  .toggle.on { background:#ed627d; }
+  .toggle.on .knob { transform:translateX(16px); }
+  .toggle:focus-visible { outline:2px solid #dca7ff; outline-offset:2px; }
+  .statusRow { margin-top:12px; }
+  #btnFlip { flex:none; background:#ffffff0c; font-weight:600; }
+  .status { background:transparent; color:#aca6b3; padding:8px 12px; font-size:12px; min-width:0; }
+  .plotWrap { border:1px solid #ffffff10; background:#100d10; box-shadow:inset 0 1px #ffffff0b,0 20px 60px #0003; border-radius:26px; }
+  .hud { background:#25202acc; color:#d8d0dd; font-variant-numeric:tabular-nums; }
+  .foot { color:#817b89; }
+  @media(max-width:550px) { .row2 { grid-template-columns:1fr; } .toggleWrap { min-height:50px; padding:9px 14px; } }
+  @media(max-width:430px) { .app { padding-left:4px; padding-right:4px; } .grid { grid-template-columns:minmax(0,1fr) auto; } .btn, .selectLike, .toggleWrap, .status, .battBtn { width:auto; } .statusRow { flex-direction:row; } .status { flex:1; } }
+  @media(prefers-reduced-motion:reduce) { *, *::before, *::after { transition-duration:.01ms !important; } }
+
 </style>
 </head>
 
 <body>
 <div class="app">
   <div class="header">
-    <div class="title">TinZr ECG Viewer</div>
-    <button class="battBtn" id="btnBatt">🔋 --%</button>
+    <div><div class="brandEyebrow">TinZr ? Heart</div><div class="title">ECG Viewer</div></div>
+    <button class="battBtn" id="btnBatt" aria-label="Refresh battery status"><span class="batteryIcon" aria-hidden="true"><span class="batteryFill" id="batteryFill"></span></span><span id="batteryText">--%</span></button>
   </div>
 
   <div class="panel">
@@ -257,15 +293,15 @@
     <div class="row2">
       <div class="toggleWrap">
         <span>Connect</span>
-        <div class="toggle" id="tglConnect"><div class="knob"></div></div>
+        <button class="toggle" id="tglConnect" type="button" role="switch" aria-label="Connect" aria-checked="false"><span class="knob"></span></button>
       </div>
       <div class="toggleWrap">
         <span>Stream ECG</span>
-        <div class="toggle" id="tglStream"><div class="knob"></div></div>
+        <button class="toggle" id="tglStream" type="button" role="switch" aria-label="Stream ECG" aria-checked="false"><span class="knob"></span></button>
       </div>
       <div class="toggleWrap">
         <span>Record</span>
-        <div class="toggle" id="tglRecord"><div class="knob"></div></div>
+        <button class="toggle" id="tglRecord" type="button" role="switch" aria-label="Record" aria-checked="false"><span class="knob"></span></button>
       </div>
     </div>
 
@@ -370,6 +406,7 @@ function setStatus(s){ statusEl.textContent = "Status: " + s; }
 function setToggle(el, on){
   el.classList.toggle("on", !!on);
   el.dataset.on = on ? "1" : "0";
+  el.setAttribute("aria-checked", on ? "true" : "false");
 }
 function getToggle(el){ return el.dataset.on === "1"; }
 
@@ -378,24 +415,27 @@ function webBleAvailable(){
 }
 
 function setBatteryText(){
-  if (battPct !== null && battPct >= 0){
-    btnBatt.textContent = `🔋 ${battPct}%`;
-  }else{
-    btnBatt.textContent = "🔋 --%";
-  }
+  const valid = battPct !== null && battPct >= 0;
+  const pct = valid ? Math.max(0, Math.min(100, battPct)) : 0;
+  document.getElementById("batteryText").textContent = valid ? `${pct}%` : "--%";
+  document.getElementById("batteryFill").style.width = `${pct}%`;
+  btnBatt.setAttribute("aria-label", valid ? `Battery ${pct} percent. Refresh battery status` : "Battery unknown. Refresh battery status");
 }
 
 function enableControls(){
   btnFind.disabled = !webBleAvailable();
 
   const hasDevice = !!bleDevice;
+  tglConnect.disabled = !hasDevice;
   tglConnect.style.pointerEvents = hasDevice ? "auto" : "none";
   tglConnect.style.opacity = hasDevice ? "1.0" : "0.45";
 
   const connected = !!(gattServer && gattServer.connected && rxChar && txChar);
+  tglStream.disabled = !connected;
   tglStream.style.pointerEvents = connected ? "auto" : "none";
   tglStream.style.opacity = connected ? "1.0" : "0.45";
 
+  tglRecord.disabled = !(connected && streaming);
   tglRecord.style.pointerEvents = (connected && streaming) ? "auto" : "none";
   tglRecord.style.opacity = (connected && streaming) ? "1.0" : "0.45";
 }
