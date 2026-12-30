@@ -984,18 +984,16 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
 
   if (!t || !y || y.length < 2) { drawDots(); return; }
 
-  // dynamic y-range 3×
-  let vmin = Infinity, vmax = -Infinity;
-  for (let i=0;i<y.length;i++){
-    if (y[i] < vmin) vmin = y[i];
-    if (y[i] > vmax) vmax = y[i];
-  }
-  let center = 0.5*(vmin+vmax);
-  let halfRange = 0.5*(vmax-vmin) * 3.0;
-  if (halfRange < 1e-6) halfRange = 1.0;
-
+  // Ignore isolated extremes when scaling so a movement spike does not
+  // flatten the remainder of the trace. Original values are not modified.
+  const ordered = y.slice().sort((a, b) => a - b);
+  const low = ordered[Math.floor((ordered.length - 1) * 0.02)];
+  const high = ordered[Math.ceil((ordered.length - 1) * 0.98)];
+  const center = (low + high) / 2;
+  const halfRange = Math.max((high - low) * 0.7, 1);
   const yLow = center - halfRange;
   const yHigh = center + halfRange;
+  const clipped = ordered[0] < yLow || ordered[ordered.length - 1] > yHigh;
 
   const xMin = 0.0, xMax = WINDOW_SEC;
 
@@ -1032,6 +1030,16 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   }
   drawDots(traceY);
 
+  if (clipped){
+    ctx.fillStyle = "rgba(255,210,215,.8)";
+    ctx.font = "11px system-ui";
+    ctx.textAlign = "left";
+    ctx.fillText("Signal exceeds view", left + 4, top + 12);
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, plotW, plotH);
+  ctx.clip();
   ctx.strokeStyle = "#ff4257";
   ctx.lineWidth = 2;
   ctx.lineJoin = "round";
@@ -1073,6 +1081,7 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
       ctx.stroke();
     }
   }
+  ctx.restore();
 }
 
 /* ================== Resample + update loop ================== */
