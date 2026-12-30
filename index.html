@@ -409,6 +409,7 @@ let reconnectTimer = null;
 let connectionInProgress = false;
 let devicePickerOpen = false;
 let restoringDevice = true;
+let needsDeviceSelection = false;
 let contactReportTimer = null;
 let recording = false;
 let sessionComplete = false;
@@ -484,11 +485,11 @@ function enableControls(){
   const available = webBleAvailable();
   btnFind.disabled = !available;
   const isConnected = !!(gattServer && gattServer.connected && rxChar && txChar);
-  const isConnecting = !isConnected && (restoringDevice || connectionInProgress || devicePickerOpen || (!!bleDevice && !manualDisconnect));
+  const isConnecting = !isConnected && (restoringDevice || connectionInProgress || devicePickerOpen || (!!bleDevice && !manualDisconnect && !needsDeviceSelection));
   connectionOrb.dataset.state = isConnected ? "connected" : isConnecting ? "connecting" : "idle";
-  connectionLabel.textContent = !available ? "Bluetooth unavailable" : isConnected ? "Connected" : isConnecting ? "Connecting..." : "Device permission required";
+  connectionLabel.textContent = !available ? "Bluetooth unavailable" : isConnected ? "Connected" : isConnecting ? "Connecting..." : needsDeviceSelection ? "Choose your device to connect" : "Device permission required";
   connectionOrb.setAttribute("aria-label", connectionLabel.textContent);
-  btnFind.hidden = !available || restoringDevice || !!bleDevice || connectionInProgress || devicePickerOpen;
+  btnFind.hidden = !available || restoringDevice || connectionInProgress || devicePickerOpen || (!!bleDevice && !needsDeviceSelection);
 
   const hasDevice = !!bleDevice;
   tglConnect.disabled = !hasDevice;
@@ -529,12 +530,6 @@ btnFind.addEventListener("click", async () => {
 
   if (gattServer && gattServer.connected) return;
   if (connectionInProgress || devicePickerOpen) return;
-  if (bleDevice){
-    manualDisconnect = false;
-    clearTimeout(reconnectTimer);
-    await connectAndStart();
-    return;
-  }
   try{
     devicePickerOpen = true;
     enableControls();
@@ -545,6 +540,8 @@ btnFind.addEventListener("click", async () => {
     });
 
     manualDisconnect = false;
+    needsDeviceSelection = false;
+    clearTimeout(reconnectTimer);
     bindDevice(device);
     await connectAndStart();
   }catch(e){
@@ -578,7 +575,7 @@ function onDeviceDisconnected(){
   setToggle(tglRecord, false);
   setStatus(manualDisconnect ? "Disconnected" : "Disconnected. Reconnecting?");
   enableControls();
-  if (!manualDisconnect) scheduleReconnect();
+  if (!manualDisconnect && !needsDeviceSelection) scheduleReconnect();
 }
 
 function scheduleReconnect(){
@@ -593,25 +590,43 @@ async function connectAndStart(){
   try {
     const ok = await connectDevice();
     setToggle(tglConnect, ok);
-    if (!ok) { scheduleReconnect(); return; }
+    if (!ok) {
+      needsDeviceSelection = true;
+      setStatus("Connection failed. Choose device to try again.");
+      return;
+    }
     const started = await startStreaming();
     setToggle(tglStream, started);
-    if (!started) setStatus("Connected, but automatic mode could not start");
+    if (!started) {
+      needsDeviceSelection = true;
+      setStatus("Connected, but ECG did not start. Choose device to retry.");
+      try { await disconnectDevice(); } catch (_) {}
+    }
   } finally { connectionInProgress = false; enableControls(); }
 }
 
 async function restoreDevice(){
   try {
     if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
-    const devices = await navigator.bluetooth.getDevices();
+    const devices = await withTimeout(navigator.bluetooth.getDevices(), 5000, "Device lookup timed out");
     const device = devices.find(d => d.name && d.name.startsWith(DEVICE_PREFIX));
     if (device) { bindDevice(device); await connectAndStart(); }
   } catch (_) {
-    setStatus("Select your TinZr to connect");
+    needsDeviceSelection = true;
+    setStatus("Choose device to connect");
   } finally {
     restoringDevice = false;
     enableControls();
   }
+}
+
+// Some Bluetooth implementations leave operations pending indefinitely.
+function withTimeout(operation, ms, message){
+  let timer;
+  return Promise.race([
+    Promise.resolve(operation),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+  ]).finally(() => clearTimeout(timer));
 }
 
 /* ================== BLE: CONNECT/DISCONNECT ================== */
@@ -623,19 +638,37 @@ async function connectDevice(){
 
   try{
     setStatus("Connecting...");
-    gattServer = await bleDevice.gatt.connect();
+    const device = bleDevice;
+    let abandoned = false;
+    const pendingConnect = device.gatt.connect();
+    pendingConnect.then(server => {
+      // Avoid leaving a late connection open after a timeout, unless a newer
+      // attempt is already using the device.
+      if (abandoned && !connectionInProgress && !gattServer && server.connected) server.disconnect();
+    }).catch(() => {});
+    let server;
+    try {
+      server = await withTimeout(pendingConnect, 10000, "Connection timed out");
+    } catch (error) {
+      abandoned = true;
+      throw error;
+    }
+    gattServer = server;
+    const svc = await withTimeout(server.getPrimaryService(TINZR_BLE_SERVICE_UUID), 10000, "Service lookup timed out");
+    rxChar = await withTimeout(svc.getCharacteristic(TINZR_BLE_RX_CHAR_UUID), 10000, "Characteristic lookup timed out");
+    txChar = await withTimeout(svc.getCharacteristic(TINZR_BLE_TX_CHAR_UUID), 10000, "Characteristic lookup timed out");
 
-    const svc = await gattServer.getPrimaryService(TINZR_BLE_SERVICE_UUID);
-    rxChar = await svc.getCharacteristic(TINZR_BLE_RX_CHAR_UUID);
-    txChar = await svc.getCharacteristic(TINZR_BLE_TX_CHAR_UUID);
-
-    await txChar.startNotifications();
+    await withTimeout(txChar.startNotifications(), 10000, "Notifications timed out");
     txChar.addEventListener("characteristicvaluechanged", onNotify);
 
     setStatus("Connected");
     return true;
   }catch(e){
     setStatus("Connect failed");
+    // Detach before disconnecting so cleanup does not schedule another attempt.
+    if (bleDevice) bleDevice.removeEventListener("gattserverdisconnected", onDeviceDisconnected);
+    try { if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) bleDevice.gatt.disconnect(); } catch (_) {}
+    if (bleDevice) bleDevice.addEventListener("gattserverdisconnected", onDeviceDisconnected);
     rxChar = null; txChar = null; gattServer = null;
     return false;
   }finally{
@@ -648,7 +681,7 @@ async function disconnectDevice(){
     if (txChar){
       try{
         txChar.removeEventListener("characteristicvaluechanged", onNotify);
-        await txChar.stopNotifications();
+        await withTimeout(txChar.stopNotifications(), 2000, "Stopping notifications timed out");
       }catch(_){}
     }
     if (streaming){
@@ -697,7 +730,7 @@ tglConnect.addEventListener("click", async () => {
 /* ================== BLE: STREAMING ================== */
 async function writeCmd(bytes){
   if (!rxChar) throw new Error("No RX characteristic");
-  await rxChar.writeValue(bytes);
+  await withTimeout(rxChar.writeValue(bytes), 10000, "Bluetooth write timed out");
 }
 
 async function startStreaming(){
