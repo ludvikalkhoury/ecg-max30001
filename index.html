@@ -293,8 +293,9 @@
   .connectionOrbCore svg { width:28px; height:28px; fill:none; stroke:#fff; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .connectionLabel { font-size:13px; color:#d7d0db; font-weight:600; text-align:center; min-height:18px; }
   .connectionDevice { color:#96909d; font-size:12px; text-align:center; min-height:16px; }
-  .connectionOrb[data-state="connecting"]::after, .connectionOrb[data-state="connecting"]::before { animation:orbSpin 2.2s linear infinite; }
-  .connectionOrb[data-state="connecting"] .connectionOrbCore { animation:orbBreathe 1.5s ease-in-out infinite; }
+  .connectionOrb:not([data-state="connected"])::after,
+  .connectionOrb:not([data-state="connected"])::before { animation:orbSpin 2.2s linear infinite; }
+  .connectionOrb:not([data-state="connected"]) .connectionOrbCore { animation:orbBreathe 1.5s ease-in-out infinite; }
   .connectionOrb[data-state="connected"]::before,
   .connectionOrb[data-state="connected"]::after { background:conic-gradient(#77eaff,#49c9f8,#6ea6ff,#78dcff,#77eaff); }
   .connectionOrb[data-state="connected"]::before { opacity:.65; }
