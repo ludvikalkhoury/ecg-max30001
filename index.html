@@ -239,6 +239,7 @@
   }
 
 
+  [hidden] { display:none !important; }
   /* Soft glass surfaces and a subtle spectrum halo. */
   :root { --bg:#0b0a0f; --text:#f6f4f8; --muted:#9a97a5; }
   body { background:radial-gradient(ellipse 70% 28% at 50% -8%, #35213d 0%, transparent 75%), #0b0a0f; }
@@ -247,8 +248,9 @@
   .brandEyebrow { color:#b9aebd; text-transform:uppercase; font-size:10px; font-weight:750; letter-spacing:.18em; margin-bottom:6px; }
   .title { font-size:clamp(29px, 6vw, 36px); letter-spacing:-.055em; font-weight:720; line-height:1.05; }
   .battBtn { display:inline-flex; align-items:center; justify-content:center; gap:9px; width:auto; min-width:0; padding:10px 13px; border:1px solid #ffffff15; background:#ffffff0b; color:#e8e5eb; font-size:13px; font-weight:650; }
-  .batteryIcon { display:block; position:relative; width:22px; height:11px; padding:2px; border:1.5px solid #bcb7c4; border-radius:3px; }
+  .batteryIcon { display:block; position:relative; width:34px; height:17px; padding:2px; border:1.5px solid #bcb7c4; border-radius:3px; }
   .batteryIcon::after { content:""; position:absolute; left:100%; top:2px; width:2px; height:4px; background:#bcb7c4; border-radius:0 2px 2px 0; }
+  .batteryText { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 2px #000; font-size:8px; font-weight:800; line-height:1; }
   .batteryFill { display:block; width:0; height:100%; border-radius:1px; background:#b7e5c0; transition:width .3s; }
   .panel { position:relative; background:linear-gradient(145deg,rgba(38,35,45,.96),rgba(23,21,28,.97)); border:1px solid #ffffff12; box-shadow:0 20px 60px #0004,inset 0 1px #ffffff0d; border-radius:26px; padding:18px; }
   .panel::before { content:""; position:absolute; pointer-events:none; left:28px; right:28px; top:-1px; height:1px; background:linear-gradient(90deg,transparent,#778cff,#da80dd,#ff8d80,#f8d68a,transparent); opacity:.85; box-shadow:0 0 18px 2px #cc85dc55; }
@@ -281,7 +283,7 @@
 <div class="app">
   <div class="header">
     <div><div class="brandEyebrow">TinZr ? Heart</div><div class="title">ECG Viewer</div></div>
-    <button class="battBtn" id="btnBatt" aria-label="Refresh battery status"><span class="batteryIcon" aria-hidden="true"><span class="batteryFill" id="batteryFill"></span></span><span id="batteryText">--%</span></button>
+    <button class="battBtn" id="btnBatt" aria-label="Refresh battery status"><span class="batteryIcon" aria-hidden="true"><span class="batteryFill" id="batteryFill"></span><span class="batteryText" id="batteryText">--</span></span></button>
   </div>
 
   <div class="panel">
@@ -290,7 +292,7 @@
       <div class="selectLike" id="selectedDevice">No device selected</div>
     </div>
 
-    <div class="row2">
+    <div class="row2" hidden>
       <div class="toggleWrap">
         <span>Connect</span>
         <button class="toggle" id="tglConnect" type="button" role="switch" aria-label="Connect" aria-checked="false"><span class="knob"></span></button>
@@ -314,6 +316,7 @@
     <img id="imgPreview"
          style="display:none; width:100%; margin-top:10px; border-radius:12px; border:1px solid rgba(255,255,255,0.12);"
          alt="Saved ECG image preview"/>
+    <a id="downloadRecording" class="btn" style="display:none; margin-top:10px; text-align:center; text-decoration:none" download>Save recording PNG</a>
   </div>
 
   <div class="plotWrap">
@@ -321,9 +324,7 @@
     <canvas id="plot"></canvas>
   </div>
 
-  <div class="foot">
-    iPhone: Long-press the preview image after recording → Save Image.
-  </div>
+  <div class="foot">Keep both fingers on the electrodes until the recording finishes.</div>
 </div>
 
 <script>
@@ -366,6 +367,9 @@ let reconnectTimer = null;
 let connectionInProgress = false;
 let contactReportTimer = null;
 let recording = false;
+let sessionComplete = false;
+let lastSampleAt = 0;
+let recordingStartedAt = 0;
 
 let flipSign = 1.0; // default matches your Python (Flip button starts pressed)
 let battPct = null;
@@ -422,8 +426,8 @@ function webBleAvailable(){
 
 function setBatteryText(){
   const valid = battPct !== null && battPct >= 0;
-  const pct = valid ? Math.max(0, Math.min(100, battPct)) : 0;
-  document.getElementById("batteryText").textContent = valid ? `${pct}%` : "--%";
+  const pct = valid ? Math.round(Math.max(0, Math.min(100, battPct))) : 0;
+  document.getElementById("batteryText").textContent = valid ? `${pct}` : "--";
   document.getElementById("batteryFill").style.width = `${pct}%`;
   btnBatt.setAttribute("aria-label", valid ? `Battery ${pct} percent. Refresh battery status` : "Battery unknown. Refresh battery status");
 }
@@ -491,8 +495,8 @@ function bindDevice(device){
 }
 
 function onDeviceDisconnected(){
+  cancelAttempt();
   streaming = false;
-  recording = false;
   contactState = null;
   rxChar = txChar = gattServer = null;
   clearTimeout(contactReportTimer);
@@ -760,8 +764,13 @@ function onNotify(ev){
         fsEst = null; hrBpm = null;
         calibStartTime = null; calibStartCount = null;
         calibrating = touching;
-        if (!touching && recording) { stopRecordingAndSaveImage(); setToggle(tglRecord, false); }
-        setStatus(touching ? "Contact detected. Settling signal?" : "Place fingers on the electrodes");
+        if (!touching) {
+          cancelAttempt();
+          sessionComplete = false;
+          setStatus("Contact lost. Place fingers to start again");
+        } else {
+          setStatus("Contact detected. Preparing for 5 seconds?");
+        }
         enableControls();
       }
       continue;
@@ -773,6 +782,7 @@ function onNotify(ev){
 
     if (!streaming || contactState !== true) continue;
 
+    lastSampleAt = performance.now();
     sampleCount += 1;
     idxRaw.push(sampleCount);
     ecgRaw.push(ecg_i);
@@ -796,7 +806,7 @@ function onNotify(ev){
   }
 
   // calibration
-  if (streaming && contactState === true && fsEst === null){
+  if (streaming && contactState === true && !sessionComplete && fsEst === null){
     if (calibStartTime === null){
       calibStartTime = performance.now() / 1000.0;
       calibStartCount = sampleCount;
@@ -830,7 +840,7 @@ function onNotify(ev){
           calibrating = false;
           settleLastStatusSec = null;
 
-          setStatus("Streaming");
+          beginAutomaticRecording();
         }
       }
     }
@@ -1121,65 +1131,38 @@ function formatStamp(d){
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}  ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/* ================== Record: 5s countdown, 30s capture, save PNG ================== */
-async function startRecordingCountdown(){
-  if (!streaming){
-    setStatus("Start streaming before recording");
-    return false;
-  }
-
-  // clear timers
-  if (recordCountdownTimer){ clearInterval(recordCountdownTimer); recordCountdownTimer = null; }
-  if (recordProgressTimer){ clearInterval(recordProgressTimer); recordProgressTimer = null; }
-  if (recordStopTimer){ clearTimeout(recordStopTimer); recordStopTimer = null; }
-
-  // reset buffers
-  recIdxRaw = [];
-  recEcgRaw = [];
-  recBattRaw = [];
+/* Begin only after five seconds of calibration samples have been discarded. */
+function cancelAttempt(){
+  if (recordProgressTimer) clearInterval(recordProgressTimer);
+  if (recordStopTimer) clearTimeout(recordStopTimer);
+  recordProgressTimer = recordStopTimer = null;
   recording = false;
+  recIdxRaw = []; recEcgRaw = []; recBattRaw = [];
+}
 
-  let remaining = RECORD_DELAY_SEC;
-  setStatus(`Recording starts in ${remaining}s`);
-
-  recordCountdownTimer = setInterval(() => {
-    remaining -= 1;
-
-    if (remaining > 0){
-      setStatus(`Recording starts in ${remaining}s`);
+function beginAutomaticRecording(){
+  if (!streaming || contactState !== true || sessionComplete) return;
+  cancelAttempt();
+  recording = true;
+  recordingStartedAt = performance.now();
+  const updateProgress = () => {
+    if (!recording) return;
+    const elapsed = (performance.now() - recordingStartedAt) / 1000;
+    if (performance.now() - lastSampleAt > 2000){
+      cancelAttempt();
+      sessionComplete = true;
+      setStatus("Signal interrupted. Lift fingers and try again");
       return;
     }
-
-    clearInterval(recordCountdownTimer);
-    recordCountdownTimer = null;
-
-    // start recording
-    recording = true;
-
-    // 30s countdown
-    let recLeft = RECORD_DURATION_SEC;
-    setStatus(`Recording... ${recLeft}s left`);
-
-    recordProgressTimer = setInterval(() => {
-      recLeft -= 1;
-      if (recLeft > 0){
-        setStatus(`Recording... ${recLeft}s left`);
-      } else {
-        clearInterval(recordProgressTimer);
-        recordProgressTimer = null;
-      }
-    }, 1000);
-
-    // auto-stop
-    recordStopTimer = setTimeout(() => {
+    const remaining = Math.max(0, Math.ceil(RECORD_DURATION_SEC - elapsed));
+    if (remaining > 0) setStatus(`Recording ? ${remaining}s remaining`);
+    else {
+      sessionComplete = true;
       stopRecordingAndSaveImage();
-      setToggle(tglRecord, false);
-      enableControls();
-    }, RECORD_DURATION_SEC * 1000);
-
-  }, 1000);
-
-  return true;
+    }
+  };
+  setStatus(`Recording ? ${RECORD_DURATION_SEC}s remaining`);
+  recordProgressTimer = setInterval(updateProgress, 250);
 }
 
 function stopRecordingAndSaveImage(){
@@ -1280,31 +1263,23 @@ function stopRecordingAndSaveImage(){
   }
   c.stroke();
 
-  // export to preview (iPhone: long-press → Save Image)
+  // Downloads can be blocked by the browser, so also provide a visible link.
   out.toBlob(blob => {
+    if (!blob) { setStatus("Could not create the recording image"); return; }
     const reader = new FileReader();
     reader.onload = () => {
       imgPreview.src = reader.result;
       imgPreview.style.display = "block";
-      setStatus("Image ready. Long-press the preview below → Save Image.");
+      const link = document.getElementById("downloadRecording");
+      link.href = reader.result;
+      link.download = `TinZr-ECG-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+      link.style.display = "block";
+      link.click();
+      setStatus("Recording complete. Use Save recording if the download did not start.");
     };
     reader.readAsDataURL(blob);
   }, "image/png");
 }
-
-/* Record toggle wiring */
-tglRecord.addEventListener("click", async () => {
-  const wantOn = !getToggle(tglRecord);
-
-  if (wantOn){
-    const ok = await startRecordingCountdown();
-    setToggle(tglRecord, !!ok);
-  }else{
-    setToggle(tglRecord, false);
-    stopRecordingAndSaveImage(); // stop early
-  }
-  enableControls();
-});
 
 /* ================== Init toggles ================== */
 setToggle(tglConnect, false);
