@@ -289,6 +289,25 @@
   .countdownProgress { stroke:#ff6275; stroke-linecap:round; stroke-dasharray:125.664; stroke-dashoffset:0; transition:stroke-dashoffset .25s linear; }
   .countdownValue { font-size:15px; font-weight:650; font-variant-numeric:tabular-nums; }
 
+
+  .connectionArea { display:flex; flex-direction:column; align-items:center; padding:10px 0 4px; gap:11px; }
+  #btnFind.connectionOrb { position:relative; display:grid; place-items:center; grid-column:auto; grid-row:auto; width:94px; height:94px; min-height:94px; padding:0; border:0; border-radius:50%; color:#fff; background:transparent; cursor:pointer; isolation:isolate; }
+  #btnFind.connectionOrb::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:50%; background:conic-gradient(#ff777f,#ffa969,#f5d982,#8ad5bb,#7da8ff,#b290ed,#f381b5,#ff777f); filter:blur(9px); opacity:.48; transition:opacity .25s; }
+  #btnFind.connectionOrb::after { content:""; position:absolute; inset:3px; z-index:-1; border-radius:50%; background:conic-gradient(#ff777f,#ffa969,#f5d982,#8ad5bb,#7da8ff,#b290ed,#f381b5,#ff777f); transition:filter .3s,opacity .3s; }
+  #btnFind.connectionOrb:not(:disabled):hover { background:transparent; transform:scale(1.04); }
+  #btnFind.connectionOrb:focus-visible { outline:2px solid #fff; outline-offset:5px; }
+  .connectionOrbCore { display:grid; place-items:center; width:82px; height:82px; border-radius:50%; background:radial-gradient(circle at 40% 28%,#3a3541,#1c1922 70%); box-shadow:inset 0 1px 3px #ffffff35,0 5px 20px #0006; }
+  .connectionOrbCore svg { width:28px; height:28px; fill:none; stroke:#fff; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .connectionLabel { font-size:13px; color:#d7d0db; font-weight:600; text-align:center; min-height:18px; }
+  .connectionDevice { color:#96909d; font-size:12px; text-align:center; min-height:16px; }
+  .connectionOrb[data-state="connecting"]::after, .connectionOrb[data-state="connecting"]::before { animation:orbSpin 2.2s linear infinite; }
+  .connectionOrb[data-state="connecting"] .connectionOrbCore { animation:orbBreathe 1.5s ease-in-out infinite; }
+  .connectionOrb[data-state="connected"]::before { opacity:.65; }
+  .connectionOrb:disabled { opacity:.4; cursor:not-allowed; }
+  @keyframes orbSpin { to { transform:rotate(360deg); } }
+  @keyframes orbBreathe { 50% { transform:scale(.96); } }
+  @media(prefers-reduced-motion:reduce) { .connectionOrb[data-state]::before, .connectionOrb[data-state]::after, .connectionOrb[data-state] .connectionOrbCore { animation:none; } }
+
 </style>
 </head>
 
@@ -300,9 +319,14 @@
   </div>
 
   <div class="panel">
-    <div class="grid">
-      <button class="btn" id="btnFind">Find Devices</button>
-      <div class="selectLike" id="selectedDevice">No device selected</div>
+    <div class="connectionArea">
+      <button class="connectionOrb" id="btnFind" type="button" data-state="idle" aria-label="Find and connect TinZr">
+        <span class="connectionOrbCore" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7zm-8 7 16 12M8 22 24 10"/></svg>
+        </span>
+      </button>
+      <div class="connectionLabel" id="connectionLabel" aria-live="polite">Tap to connect</div>
+      <div class="connectionDevice" id="selectedDevice"></div>
     </div>
 
     <div class="row2" hidden>
@@ -386,6 +410,7 @@ let contactState = null;
 let manualDisconnect = false;
 let reconnectTimer = null;
 let connectionInProgress = false;
+let devicePickerOpen = false;
 let contactReportTimer = null;
 let recording = false;
 let sessionComplete = false;
@@ -424,6 +449,7 @@ let recordStopTimer      = null;   // auto-stop at 30s
 /* ================== UI ================== */
 const btnFind = document.getElementById("btnFind");
 const selectedDeviceEl = document.getElementById("selectedDevice");
+const connectionLabel = document.getElementById("connectionLabel");
 const tglConnect = document.getElementById("tglConnect");
 const tglStream = document.getElementById("tglStream");
 const tglRecord = document.getElementById("tglRecord");
@@ -458,6 +484,11 @@ function setBatteryText(){
 
 function enableControls(){
   btnFind.disabled = !webBleAvailable();
+  const isConnected = !!(gattServer && gattServer.connected && rxChar && txChar);
+  const isConnecting = !isConnected && (connectionInProgress || devicePickerOpen || (!!bleDevice && !manualDisconnect));
+  btnFind.dataset.state = isConnected ? "connected" : isConnecting ? "connecting" : "idle";
+  connectionLabel.textContent = !webBleAvailable() ? "Bluetooth unavailable" : isConnected ? "Connected" : isConnecting ? "Connecting..." : "Tap to connect";
+  btnFind.setAttribute("aria-label", isConnected ? "TinZr connected" : "Find and connect TinZr");
 
   const hasDevice = !!bleDevice;
   tglConnect.disabled = !hasDevice;
@@ -496,7 +527,17 @@ btnFind.addEventListener("click", async () => {
     return;
   }
 
+  if (gattServer && gattServer.connected) return;
+  if (connectionInProgress || devicePickerOpen) return;
+  if (bleDevice){
+    manualDisconnect = false;
+    clearTimeout(reconnectTimer);
+    await connectAndStart();
+    return;
+  }
   try{
+    devicePickerOpen = true;
+    enableControls();
     setStatus("Opening device picker...");
     const device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: DEVICE_PREFIX }],
@@ -507,7 +548,10 @@ btnFind.addEventListener("click", async () => {
     bindDevice(device);
     await connectAndStart();
   }catch(e){
-    setStatus("Picker cancelled / error");
+    setStatus("Select your TinZr to connect");
+  }finally{
+    devicePickerOpen = false;
+    enableControls();
   }
 });
 
@@ -545,6 +589,7 @@ function scheduleReconnect(){
 async function connectAndStart(){
   if (connectionInProgress || manualDisconnect || !bleDevice) return;
   connectionInProgress = true;
+  enableControls();
   try {
     const ok = await connectDevice();
     setToggle(tglConnect, ok);
