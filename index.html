@@ -333,6 +333,7 @@ const TINZR_BLE_RX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 const TINZR_BLE_TX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
 
 const DEVICE_PREFIX = "TinZr";
+const CMD_AUTO = new Uint8Array(["A".charCodeAt(0)]);
 const CMD_START = new Uint8Array([ "S".charCodeAt(0) ]);
 const CMD_STOP  = new Uint8Array([ "E".charCodeAt(0) ]);
 const CMD_BATT  = new Uint8Array([ "B".charCodeAt(0), "A".charCodeAt(0), "T".charCodeAt(0) ]);
@@ -359,6 +360,11 @@ let rxChar = null;
 let txChar = null;
 
 let streaming = false;
+let contactState = null;
+let manualDisconnect = false;
+let reconnectTimer = null;
+let connectionInProgress = false;
+let contactReportTimer = null;
 let recording = false;
 
 let flipSign = 1.0; // default matches your Python (Flip button starts pressed)
@@ -435,9 +441,9 @@ function enableControls(){
   tglStream.style.pointerEvents = connected ? "auto" : "none";
   tglStream.style.opacity = connected ? "1.0" : "0.45";
 
-  tglRecord.disabled = !(connected && streaming);
-  tglRecord.style.pointerEvents = (connected && streaming) ? "auto" : "none";
-  tglRecord.style.opacity = (connected && streaming) ? "1.0" : "0.45";
+  tglRecord.disabled = !(connected && streaming && contactState === true);
+  tglRecord.style.pointerEvents = (connected && streaming && contactState === true) ? "auto" : "none";
+  tglRecord.style.opacity = (connected && streaming && contactState === true) ? "1.0" : "0.45";
 }
 
 function updateHud(){
@@ -467,41 +473,66 @@ btnFind.addEventListener("click", async () => {
       optionalServices: [TINZR_BLE_SERVICE_UUID]
     });
 
-    bleDevice = device;
-    selectedDeviceEl.textContent = device.name || "Selected device";
-    setStatus("Device selected");
-
-    setToggle(tglConnect, false);
-    setToggle(tglStream, false);
-    setToggle(tglRecord, false);
-
-    device.addEventListener("gattserverdisconnected", () => {
-      streaming = false;
-      recording = false;
-      rxChar = null;
-      txChar = null;
-      gattServer = null;
-
-      if (recordCountdownTimer){ clearInterval(recordCountdownTimer); recordCountdownTimer = null; }
-      if (recordProgressTimer){ clearInterval(recordProgressTimer); recordProgressTimer = null; }
-      if (recordStopTimer){ clearTimeout(recordStopTimer); recordStopTimer = null; }
-
-      setToggle(tglConnect, false);
-      setToggle(tglStream, false);
-      setToggle(tglRecord, false);
-
-      imgPreview.style.display = "none";
-      imgPreview.src = "";
-
-      setStatus("Disconnected");
-      enableControls();
-    });
-
-    enableControls();
+    manualDisconnect = false;
+    bindDevice(device);
+    await connectAndStart();
   }catch(e){
     setStatus("Picker cancelled / error");
   }
 });
+
+function bindDevice(device){
+  if (bleDevice === device) return;
+  if (bleDevice) bleDevice.removeEventListener("gattserverdisconnected", onDeviceDisconnected);
+  bleDevice = device;
+  selectedDeviceEl.textContent = device.name || "Selected device";
+  device.addEventListener("gattserverdisconnected", onDeviceDisconnected);
+  enableControls();
+}
+
+function onDeviceDisconnected(){
+  streaming = false;
+  recording = false;
+  contactState = null;
+  rxChar = txChar = gattServer = null;
+  clearTimeout(contactReportTimer);
+  if (recordCountdownTimer){ clearInterval(recordCountdownTimer); recordCountdownTimer = null; }
+  if (recordProgressTimer){ clearInterval(recordProgressTimer); recordProgressTimer = null; }
+  if (recordStopTimer){ clearTimeout(recordStopTimer); recordStopTimer = null; }
+  setToggle(tglConnect, false);
+  setToggle(tglStream, false);
+  setToggle(tglRecord, false);
+  setStatus(manualDisconnect ? "Disconnected" : "Disconnected. Reconnecting?");
+  enableControls();
+  if (!manualDisconnect) scheduleReconnect();
+}
+
+function scheduleReconnect(){
+  clearTimeout(reconnectTimer);
+  if (!manualDisconnect && bleDevice) reconnectTimer = setTimeout(connectAndStart, 5000);
+}
+
+async function connectAndStart(){
+  if (connectionInProgress || manualDisconnect || !bleDevice) return;
+  connectionInProgress = true;
+  try {
+    const ok = await connectDevice();
+    setToggle(tglConnect, ok);
+    if (!ok) { scheduleReconnect(); return; }
+    const started = await startStreaming();
+    setToggle(tglStream, started);
+    if (!started) setStatus("Connected, but automatic mode could not start");
+  } finally { connectionInProgress = false; enableControls(); }
+}
+
+async function restoreDevice(){
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const devices = await navigator.bluetooth.getDevices();
+    const device = devices.find(d => d.name && d.name.startsWith(DEVICE_PREFIX));
+    if (device) { bindDevice(device); await connectAndStart(); }
+  } catch (_) { setStatus("Select your TinZr to connect"); }
+}
 
 /* ================== BLE: CONNECT/DISCONNECT ================== */
 async function connectDevice(){
@@ -569,9 +600,11 @@ tglConnect.addEventListener("click", async () => {
   const wantOn = !getToggle(tglConnect);
 
   if (wantOn){
-    const ok = await connectDevice();
-    setToggle(tglConnect, !!ok);
+    manualDisconnect = false;
+    await connectAndStart();
   }else{
+    manualDisconnect = true;
+    clearTimeout(reconnectTimer);
     setToggle(tglConnect, false);
     setToggle(tglStream, false);
     setToggle(tglRecord, false);
@@ -618,10 +651,14 @@ async function startStreaming(){
     imgPreview.style.display = "none";
     imgPreview.src = "";
 
-    await writeCmd(CMD_START);
-
+    contactState = null;
     streaming = true;
-    setStatus(`Settling signal for ${SIGNAL_SETTLE_SEC.toFixed(0)}s...`);
+    await writeCmd(CMD_AUTO);
+    setStatus("Place fingers on the electrodes");
+    clearTimeout(contactReportTimer);
+    contactReportTimer = setTimeout(() => {
+      if (streaming && contactState === null) setStatus("Contact detection unavailable: update TinZr firmware");
+    }, 4000);
     return true;
   }catch(e){
     streaming = false;
@@ -638,6 +675,8 @@ async function stopStreaming(){
   try{ await writeCmd(CMD_STOP); }catch(_){}
 
   streaming = false;
+  contactState = null;
+  clearTimeout(contactReportTimer);
 
   // stop recording if active
   if (recording){
@@ -712,11 +751,27 @@ function onNotify(ev){
     );
     const batt_i = byteBuf[off+4];
 
+    if (ecg_i === -2147483648 && (batt_i === 0 || batt_i === 1)) {
+      const touching = batt_i === 1;
+      clearTimeout(contactReportTimer);
+      if (contactState !== touching) {
+        contactState = touching;
+        idxRaw = []; ecgRaw = []; sampleCount = 0;
+        fsEst = null; hrBpm = null;
+        calibStartTime = null; calibStartCount = null;
+        calibrating = touching;
+        if (!touching && recording) { stopRecordingAndSaveImage(); setToggle(tglRecord, false); }
+        setStatus(touching ? "Contact detected. Settling signal?" : "Place fingers on the electrodes");
+        enableControls();
+      }
+      continue;
+    }
+
     // Always update battery even if not streaming
     battPct = batt_i;
     setBatteryText();
 
-    if (!streaming) continue;
+    if (!streaming || contactState !== true) continue;
 
     sampleCount += 1;
     idxRaw.push(sampleCount);
@@ -741,7 +796,7 @@ function onNotify(ev){
   }
 
   // calibration
-  if (streaming && fsEst === null){
+  if (streaming && contactState === true && fsEst === null){
     if (calibStartTime === null){
       calibStartTime = performance.now() / 1000.0;
       calibStartCount = sampleCount;
@@ -1257,6 +1312,7 @@ setToggle(tglStream, false);
 setToggle(tglRecord, false);
 setBatteryText();
 enableControls();
+restoreDevice();
 </script>
 </body>
 </html>
