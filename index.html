@@ -349,7 +349,6 @@ const WINDOW_SEC = 5.0;
 const UPDATE_MS = 10;
 const MAX_RAW_SAMPLES = 40000;
 const SIGNAL_SETTLE_SEC = 2.0;
-const BASELINE_WINDOW_SEC = 2.0;
 const SWEEP_GAP_SEC = 0.16;
 
 // Record behavior
@@ -1082,19 +1081,6 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   }
 }
 
-// Subtract a centered moving average for display. Raw samples stay unchanged.
-function removeBaseline(samples, rate){
-  if (!samples.length || !Number.isFinite(rate) || rate <= 0) return samples.slice();
-  const half = Math.max(1, Math.round(BASELINE_WINDOW_SEC * rate / 2));
-  const sums = new Float64Array(samples.length + 1);
-  for (let i = 0; i < samples.length; i++) sums[i + 1] = sums[i] + samples[i];
-  return samples.map((value, i) => {
-    const first = Math.max(0, i - half);
-    const end = Math.min(samples.length, i + half + 1);
-    return value - (sums[end] - sums[first]) / (end - first);
-  });
-}
-
 /* ================== Resample + update loop ================== */
 function updateLoop(){
   updateHud();
@@ -1129,7 +1115,7 @@ function updateLoop(){
   }
 
   const tWindow = tRaw.slice(start);
-  const yWindow = removeBaseline(yRaw.slice(start), fsRaw);
+  const yWindow = yRaw.slice(start);
 
   const t0 = tWindow[0];
   const tShift = tWindow.map(v => v - t0); // 0..~WINDOW_SEC
@@ -1269,10 +1255,9 @@ function stopRecordingAndSaveImage(){
   const plotH = height - top - bottom;
 
   // scaling (3× range)
-  const correctedRecording = removeBaseline(recEcgRaw, fsEst);
   let vmin = Infinity, vmax = -Infinity;
   for (let i=0;i<n;i++){
-    const v = correctedRecording[i] * flipSign;
+    const v = recEcgRaw[i] * flipSign;
     if (v < vmin) vmin = v;
     if (v > vmax) vmax = v;
   }
@@ -1304,7 +1289,7 @@ function stopRecordingAndSaveImage(){
   c.lineWidth = 1.6;
   c.beginPath();
   for (let i=0;i<n;i++){
-    const v = correctedRecording[i] * flipSign;
+    const v = recEcgRaw[i] * flipSign;
     const xp = xPix(i);
     const yp = yPix(v);
     if (i===0) c.moveTo(xp, yp);
