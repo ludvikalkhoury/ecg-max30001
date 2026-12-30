@@ -984,16 +984,13 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
 
   if (!t || !y || y.length < 2) { drawDots(); return; }
 
-  // Ignore isolated extremes when scaling so a movement spike does not
-  // flatten the remainder of the trace. Original values are not modified.
-  const ordered = y.slice().sort((a, b) => a - b);
-  const low = ordered[Math.floor((ordered.length - 1) * 0.02)];
-  const high = ordered[Math.ceil((ordered.length - 1) * 0.98)];
+  // Fit all visible samples into the middle third of the plot height.
+  let low = Infinity, high = -Infinity;
+  for (const value of y) { if (value < low) low = value; if (value > high) high = value; }
   const center = (low + high) / 2;
-  const halfRange = Math.max((high - low) * 0.7, 1);
+  const halfRange = Math.max((high - low) * 1.5, 1);
   const yLow = center - halfRange;
   const yHigh = center + halfRange;
-  const clipped = ordered[0] < yLow || ordered[ordered.length - 1] > yHigh;
 
   const xMin = 0.0, xMax = WINDOW_SEC;
 
@@ -1030,12 +1027,6 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   }
   drawDots(traceY);
 
-  if (clipped){
-    ctx.fillStyle = "rgba(255,210,215,.8)";
-    ctx.font = "11px system-ui";
-    ctx.textAlign = "left";
-    ctx.fillText("Signal exceeds view", left + 4, top + 12);
-  }
   ctx.save();
   ctx.beginPath();
   ctx.rect(left, top, plotW, plotH);
