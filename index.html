@@ -214,8 +214,6 @@
   .btn:not(:disabled):hover { background:#41373c; }
   .btn:not(:disabled):active { transform:scale(.98); }
   .btn:focus-visible, .battBtn:focus-visible { outline:2px solid #ff7582; outline-offset:3px; }
-  #btnFind { background:#f04b60; color:#fff; }
-  #btnFind:not(:disabled):hover { background:#ff6072; }
   .selectLike, .status { background:#242024; border-color:transparent; color:#bfb6ba; font-weight:500; }
   .row2 { gap:8px; }
   .toggleWrap { gap:8px; background:#242024; border-color:transparent; padding:10px; }
@@ -255,8 +253,6 @@
   .panel { position:relative; background:linear-gradient(145deg,rgba(38,35,45,.96),rgba(23,21,28,.97)); border:1px solid #ffffff12; box-shadow:0 20px 60px #0004,inset 0 1px #ffffff0d; border-radius:26px; padding:18px; }
   .panel::before { content:""; position:absolute; pointer-events:none; left:28px; right:28px; top:-1px; height:1px; background:linear-gradient(90deg,transparent,#778cff,#da80dd,#ff8d80,#f8d68a,transparent); opacity:.85; box-shadow:0 0 18px 2px #cc85dc55; }
   .grid { grid-template-columns: minmax(0,1fr) auto; gap:10px; }
-  #btnFind { grid-column:2; grid-row:1; background:#f5f2f7; color:#1c1820; padding:0 18px; border-radius:14px; }
-  #btnFind:not(:disabled):hover { background:white; }
   .selectLike { grid-column:1; grid-row:1; display:flex; align-items:center; padding:0 15px; background:#ffffff08; border:1px solid #ffffff0a; color:#ded9e2; }
   .row2 { gap:1px; overflow:hidden; border-radius:16px; margin-top:12px; background:#ffffff10; }
   .toggleWrap { min-width:0; min-height:62px; background:#25222b; padding:12px 13px; border-radius:0; }
@@ -290,7 +286,7 @@
 
 
   .connectionArea { display:flex; flex-direction:column; align-items:center; padding:10px 0 4px; gap:11px; }
-  .connectionOrb { position:relative; display:grid; place-items:center; grid-column:auto; grid-row:auto; width:94px; height:94px; min-height:94px; padding:0; border:0; border-radius:50%; color:#fff; background:transparent; isolation:isolate; }
+  .connectionOrb { position:relative; display:grid; place-items:center; grid-column:auto; grid-row:auto; width:94px; height:94px; min-height:94px; padding:0; border:0; border-radius:50%; color:#fff; background:transparent; isolation:isolate; cursor:pointer; }
   .connectionOrb::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:50%; background:conic-gradient(#ff777f,#ffa969,#f5d982,#8ad5bb,#7da8ff,#b290ed,#f381b5,#ff777f); filter:blur(9px); opacity:.48; transition:opacity .25s; }
   .connectionOrb::after { content:""; position:absolute; inset:3px; z-index:-1; border-radius:50%; background:conic-gradient(#ff777f,#ffa969,#f5d982,#8ad5bb,#7da8ff,#b290ed,#f381b5,#ff777f); transition:filter .3s,opacity .3s; }
   .connectionOrbCore { display:grid; place-items:center; width:82px; height:82px; border-radius:50%; background:radial-gradient(circle at 40% 28%,#3a3541,#1c1922 70%); box-shadow:inset 0 1px 3px #ffffff35,0 5px 20px #0006; }
@@ -302,6 +298,7 @@
   .connectionOrb[data-state="connected"]::before,
   .connectionOrb[data-state="connected"]::after { background:conic-gradient(#77eaff,#49c9f8,#6ea6ff,#78dcff,#77eaff); }
   .connectionOrb[data-state="connected"]::before { opacity:.65; }
+  .connectionOrb:focus-visible { outline:2px solid #fff; outline-offset:5px; }
   .connectionOrb:disabled { opacity:.4; cursor:not-allowed; }
   @keyframes orbSpin { to { transform:rotate(360deg); } }
   @keyframes orbBreathe { 50% { transform:scale(.96); } }
@@ -328,14 +325,13 @@
 
   <div class="panel">
     <div class="connectionArea">
-      <div class="connectionOrb" id="connectionOrb" data-state="connecting" role="img" aria-label="Connecting to TinZr">
+      <button class="connectionOrb" id="btnFind" type="button" data-state="connecting" aria-label="Select TinZrECG">
         <span class="connectionOrbCore" aria-hidden="true">
           <svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7zm-8 7 16 12M8 22 24 10"/></svg>
         </span>
-      </div>
+      </button>
       <div class="connectionLabel" id="connectionLabel" aria-live="polite">Connecting...</div>
       <div class="connectionDevice" id="selectedDevice"></div>
-      <button class="btn" id="btnFind" type="button" hidden>Choose device</button>
     </div>
 
     <div class="row2" hidden>
@@ -385,7 +381,7 @@ const TINZR_BLE_SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 const TINZR_BLE_RX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 const TINZR_BLE_TX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
 
-const DEVICE_PREFIX = "TinZr";
+const DEVICE_PREFIX = "TinZrECG";
 const CMD_AUTO = new Uint8Array(["A".charCodeAt(0)]);
 const CMD_REARM = new Uint8Array(["R".charCodeAt(0)]);
 const CMD_START = new Uint8Array([ "S".charCodeAt(0) ]);
@@ -418,6 +414,7 @@ let contactState = null;
 let manualDisconnect = false;
 let reconnectTimer = null;
 let connectionInProgress = false;
+let connectionAttemptDone = Promise.resolve();
 let devicePickerOpen = false;
 let restoringDevice = true;
 let needsDeviceSelection = false;
@@ -460,7 +457,7 @@ let recordStopTimer      = null;   // auto-stop at 30s
 const btnFind = document.getElementById("btnFind");
 const selectedDeviceEl = document.getElementById("selectedDevice");
 const connectionLabel = document.getElementById("connectionLabel");
-const connectionOrb = document.getElementById("connectionOrb");
+const connectionOrb = btnFind;
 const tglConnect = document.getElementById("tglConnect");
 const tglStream = document.getElementById("tglStream");
 const tglRecord = document.getElementById("tglRecord");
@@ -494,13 +491,12 @@ function setBatteryText(){
 
 function enableControls(){
   const available = webBleAvailable();
-  btnFind.disabled = !available;
+  btnFind.disabled = !available || devicePickerOpen;
   const isConnected = !!(gattServer && gattServer.connected && rxChar && txChar);
   const isConnecting = !isConnected && (restoringDevice || connectionInProgress || devicePickerOpen || (!!bleDevice && !manualDisconnect && !needsDeviceSelection));
   connectionOrb.dataset.state = isConnected ? "connected" : isConnecting ? "connecting" : "idle";
   connectionLabel.textContent = !available ? "Bluetooth unavailable" : isConnected ? "Connected" : isConnecting ? "Connecting..." : needsDeviceSelection ? "Choose your device to connect" : "Device permission required";
-  connectionOrb.setAttribute("aria-label", connectionLabel.textContent);
-  btnFind.hidden = !available || isConnected || restoringDevice || connectionInProgress || devicePickerOpen || (!!bleDevice && !needsDeviceSelection);
+  connectionOrb.setAttribute("aria-label", isConnected ? "TinZrECG connected" : "Select TinZrECG");
 
   const hasDevice = !!bleDevice;
   tglConnect.disabled = !hasDevice;
@@ -540,7 +536,7 @@ btnFind.addEventListener("click", async () => {
   }
 
   if (gattServer && gattServer.connected) return;
-  if (connectionInProgress || devicePickerOpen) return;
+  if (devicePickerOpen) return;
   try{
     devicePickerOpen = true;
     enableControls();
@@ -550,6 +546,14 @@ btnFind.addEventListener("click", async () => {
       optionalServices: [TINZR_BLE_SERVICE_UUID]
     });
 
+    // Let an already-running reconnect finish before switching devices.
+    if (connectionInProgress) await connectionAttemptDone;
+    const sameDevice = bleDevice === device || (bleDevice && bleDevice.id && device.id && bleDevice.id === device.id);
+    if (gattServer && gattServer.connected) {
+      if (sameDevice) return;
+      manualDisconnect = true;
+      await disconnectDevice();
+    }
     manualDisconnect = false;
     needsDeviceSelection = false;
     clearTimeout(reconnectTimer);
@@ -597,23 +601,25 @@ function scheduleReconnect(){
 async function connectAndStart(){
   if (connectionInProgress || manualDisconnect || !bleDevice) return;
   connectionInProgress = true;
+  let finishAttempt;
+  connectionAttemptDone = new Promise(resolve => { finishAttempt = resolve; });
   enableControls();
   try {
     const ok = await connectDevice();
     setToggle(tglConnect, ok);
     if (!ok) {
       needsDeviceSelection = true;
-      setStatus("Connection failed. Choose device to try again.");
+      setStatus("Connection failed. Select TinZrECG to try again.");
       return;
     }
     const started = await startStreaming();
     setToggle(tglStream, started);
     if (!started) {
       needsDeviceSelection = true;
-      setStatus("Connected, but ECG did not start. Choose device to retry.");
+      setStatus("Connected, but ECG did not start. Select TinZrECG to retry.");
       try { await disconnectDevice(); } catch (_) {}
     }
-  } finally { connectionInProgress = false; enableControls(); }
+  } finally { connectionInProgress = false; enableControls(); finishAttempt(); }
 }
 
 async function restoreDevice(){
@@ -621,10 +627,10 @@ async function restoreDevice(){
     if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
     const devices = await withTimeout(navigator.bluetooth.getDevices(), 5000, "Device lookup timed out");
     const device = devices.find(d => d.name && d.name.startsWith(DEVICE_PREFIX));
-    if (device) { bindDevice(device); await connectAndStart(); }
+    if (device && !devicePickerOpen) { bindDevice(device); await connectAndStart(); }
   } catch (_) {
     needsDeviceSelection = true;
-    setStatus("Choose device to connect");
+    setStatus("Select TinZrECG to connect");
   } finally {
     restoringDevice = false;
     enableControls();
