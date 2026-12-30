@@ -199,6 +199,45 @@
     .btn, .selectLike, .toggleWrap, .status, .battBtn{ width: 100%; }
     .hud{ right: 8px; top: 8px; }
   }
+
+  /* Rounded controls to complement the live ECG display. */
+  :root { --bg:#100d10; --text:#f7f4f5; --muted:#aaa1a5; --accent:#ff5365; --border:rgba(255,255,255,.09); }
+  html, body { background:#100d10; }
+  .app { width:min(680px, calc(100vw - 24px)); min-height:calc(100dvh - 24px); height:auto; gap:16px; }
+  .header { padding:12px 4px 3px; }
+  .title { font-size:clamp(24px, 5vw, 30px); letter-spacing:-.04em; font-weight:700; }
+  .battBtn { background:#252124; border-radius:999px; font-size:13px; font-weight:600; min-width:78px; }
+  .panel { background:#1b181b; border-color:rgba(255,255,255,.06); border-radius:24px; padding:16px; }
+  .grid { grid-template-columns:150px minmax(0, 1fr); }
+  .btn, .selectLike, .toggleWrap, .status { min-height:48px; border-radius:14px; font-size:14px; }
+  .btn { background:#302b2f; border-color:transparent; font-weight:650; transition:background .18s, transform .18s; }
+  .btn:not(:disabled):hover { background:#41373c; }
+  .btn:not(:disabled):active { transform:scale(.98); }
+  .btn:focus-visible, .battBtn:focus-visible { outline:2px solid #ff7582; outline-offset:3px; }
+  #btnFind { background:#f04b60; color:#fff; }
+  #btnFind:not(:disabled):hover { background:#ff6072; }
+  .selectLike, .status { background:#242024; border-color:transparent; color:#bfb6ba; font-weight:500; }
+  .row2 { gap:8px; }
+  .toggleWrap { gap:8px; background:#242024; border-color:transparent; padding:10px; }
+  .toggleWrap span { font-size:13px; font-weight:600; }
+  .toggle { width:44px; height:26px; background:#514a4e; border:0; }
+  .knob { top:3px; left:3px; width:20px; height:20px; background:#fff; box-shadow:0 1px 4px #0007; }
+  .toggle.on { background:#f04b60; }
+  .toggle.on .knob { transform:translateX(18px); }
+  .statusRow { gap:8px; }
+  .status { display:flex; align-items:center; }
+  .plotWrap { flex:1 0 280px; min-height:280px; border-radius:24px; }
+  .hud { background:rgba(42,32,36,.85); border-radius:999px; padding:7px 10px; color:#d8cdd0; }
+  .foot { font-size:12px; color:#8d8388; }
+  @media (max-width: 430px) {
+    .app { padding-left:4px; padding-right:4px; }
+    .grid { grid-template-columns:1fr; }
+    .row2 { grid-template-columns:1fr; gap:8px; }
+    .toggleWrap { padding:10px 14px; }
+    .statusRow { flex-direction:column; }
+    .plotWrap { flex-basis:240px; min-height:240px; }
+  }
+
 </style>
 </head>
 
