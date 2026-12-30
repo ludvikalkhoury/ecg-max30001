@@ -318,17 +318,25 @@
   /* The prompt sits over the dotted plot and makes room for the live trace. */
   .contactPrompt { position:absolute; inset:0; z-index:2; display:grid; place-items:center; pointer-events:none; opacity:0; visibility:hidden; transition:opacity .38s ease, visibility 0s linear .38s; }
   .contactPrompt.is-visible { opacity:1; visibility:visible; transition:opacity .38s ease; }
-  .contactPromptInner { display:flex; flex-direction:column; align-items:center; gap:17px; transform:scale(.68); opacity:0; transition:transform .46s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
+  .contactPromptInner { display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; gap:3px; transform:scale(.68); opacity:0; transition:transform .46s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
   .contactPrompt.is-visible .contactPromptInner { transform:scale(1); opacity:1; }
-  .contactArtwork { position:relative; display:grid; place-items:center; width:106px; height:106px; border-radius:50%; isolation:isolate; }
-  .contactArtwork::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:50%; background:conic-gradient(#ff728f,#ffc47e,#f6e8a5,#8ce3d1,#8bb8ff,#c099f6,#ff728f); filter:blur(17px); opacity:.55; animation:contactSpin 7s linear infinite; }
-  .contactArtwork::after { content:""; position:absolute; inset:9px; z-index:-1; border-radius:50%; background:conic-gradient(#fc91aa,#ffc894,#a8dccc,#9cbcff,#d6a6ef,#fc91aa); opacity:.8; animation:contactSpin 7s linear infinite; }
-  .contactArtworkCore { width:82px; height:82px; display:grid; place-items:center; border-radius:50%; background:radial-gradient(circle at 35% 25%,#38303b,#18141c 72%); box-shadow:inset 0 1px 2px #ffffff45,0 6px 24px #0008; animation:contactBreathe 2.8s ease-in-out infinite; }
-  .contactArtworkCore svg { width:34px; height:34px; fill:none; stroke:#fff; stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round; opacity:.92; }
-  .contactPromptText { font-size:clamp(15px, 3.5vw, 18px); font-weight:650; letter-spacing:-.02em; color:#faf7fa; text-align:center; text-shadow:0 2px 12px #000; }
-  @keyframes contactSpin { to { transform:rotate(360deg); } }
-  @keyframes contactBreathe { 50% { transform:scale(.95); } }
-  @media(prefers-reduced-motion:reduce) { .contactArtwork::before, .contactArtwork::after, .contactArtworkCore { animation:none; } .contactPrompt, .contactPromptInner { transition:none; } }
+  .contactWaves { position:relative; width:100%; height:clamp(95px, 28vw, 170px); overflow:hidden; -webkit-mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent); mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent); }
+  .contactWaves::before { content:""; position:absolute; inset:28% 8%; background:linear-gradient(100deg,#ff669d,#fbc875,#7fe5d5,#839fff,#d48cf3,#ff669d); background-size:200% 100%; filter:blur(29px); opacity:.25; animation:waveGlow 6s ease-in-out infinite alternate; }
+  .contactWaves svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; animation:waveColors 10s linear infinite; }
+  .contactWave { fill:none; stroke:url(#contactRainbow); stroke-linecap:round; vector-effect:non-scaling-stroke; transform-origin:center; transform-box:fill-box; }
+  .contactWave.glow { stroke-width:7; opacity:.23; filter:blur(5px); }
+  .contactWave.line { stroke-width:2; opacity:.85; }
+  .contactWave.w1 { animation:waveOne 4.5s ease-in-out infinite alternate; }
+  .contactWave.w2 { animation:waveTwo 5.8s ease-in-out infinite alternate; }
+  .contactWave.w3 { animation:waveThree 4s ease-in-out infinite alternate; }
+  .contactWave.w4 { animation:waveTwo 7s ease-in-out infinite alternate-reverse; opacity:.55; }
+  .contactPromptText { position:relative; margin-top:-8px; font-size:clamp(15px, 3.5vw, 18px); font-weight:650; letter-spacing:-.02em; color:#faf7fa; text-align:center; text-shadow:0 2px 12px #000; }
+  @keyframes waveOne { from { transform:translate(-3%, -8px) scaleY(.68); } to { transform:translate(3%, 8px) scaleY(1.22); } }
+  @keyframes waveTwo { from { transform:translate(4%, 8px) scaleY(1.12); } to { transform:translate(-4%, -8px) scaleY(.62); } }
+  @keyframes waveThree { from { transform:translate(-2%, 5px) scaleY(.7); } to { transform:translate(2%, -5px) scaleY(1.3); } }
+  @keyframes waveColors { to { filter:hue-rotate(360deg); } }
+  @keyframes waveGlow { from { background-position:0% 50%; opacity:.18; } to { background-position:100% 50%; opacity:.32; } }
+  @media(prefers-reduced-motion:reduce) { .contactWaves::before, .contactWaves svg, .contactWave { animation:none; } .contactPrompt, .contactPromptInner { transition:none; } }
 
 </style>
 </head>
@@ -389,10 +397,16 @@
     <canvas id="plot"></canvas>
     <div class="contactPrompt" id="contactPrompt" aria-hidden="true">
       <div class="contactPromptInner">
-        <div class="contactArtwork" aria-hidden="true">
-          <div class="contactArtworkCore">
-            <svg viewBox="0 0 36 36"><path d="M12 18V9.5a2 2 0 0 1 4 0V17m0-5a2 2 0 0 1 4 0v5m0-3a2 2 0 0 1 4 0v5m0-2a2 2 0 0 1 4 0v4c0 6-4 10-10 10h-1c-3 0-5-1-7-4l-3-5a2 2 0 0 1 3-2l2 2"/></svg>
-          </div>
+        <div class="contactWaves" aria-hidden="true">
+          <svg viewBox="0 0 800 200" preserveAspectRatio="none">
+            <defs><linearGradient id="contactRainbow" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#ff789d"/><stop offset=".2" stop-color="#ffd18f"/><stop offset=".42" stop-color="#8be3c9"/><stop offset=".63" stop-color="#8fb9ff"/><stop offset=".82" stop-color="#d99df4"/><stop offset="1" stop-color="#ff789d"/></linearGradient></defs>
+            <path class="contactWave glow w1" d="M-80 102 C70 30 130 165 250 100 S420 30 520 102 S690 165 880 90"/>
+            <path class="contactWave line w1" d="M-80 102 C70 30 130 165 250 100 S420 30 520 102 S690 165 880 90"/>
+            <path class="contactWave glow w2" d="M-80 94 C60 150 160 35 290 103 S450 155 555 93 S700 38 880 105"/>
+            <path class="contactWave line w2" d="M-80 94 C60 150 160 35 290 103 S450 155 555 93 S700 38 880 105"/>
+            <path class="contactWave line w3" d="M-80 105 C100 72 145 125 265 100 S435 60 555 105 S730 125 880 96"/>
+            <path class="contactWave line w4" d="M-80 100 C55 110 170 65 275 101 S425 132 535 98 S715 75 880 100"/>
+          </svg>
         </div>
         <div class="contactPromptText">Place fingers on the electrodes</div>
       </div>
