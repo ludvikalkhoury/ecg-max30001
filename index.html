@@ -309,6 +309,7 @@
 
     <div class="statusRow">
       <button class="btn" id="btnFlip" aria-pressed="true">Flip ECG</button>
+      <button class="btn" id="btnManual" type="button" disabled>Manual ECG</button>
       <div class="status" id="status">Status: Idle</div>
     </div>
 
@@ -362,6 +363,7 @@ let txChar = null;
 
 let streaming = false;
 let contactState = null;
+let manualMode = false;
 let manualDisconnect = false;
 let reconnectTimer = null;
 let connectionInProgress = false;
@@ -406,6 +408,7 @@ const tglConnect = document.getElementById("tglConnect");
 const tglStream = document.getElementById("tglStream");
 const tglRecord = document.getElementById("tglRecord");
 const btnFlip = document.getElementById("btnFlip");
+const btnManual = document.getElementById("btnManual");
 const btnBatt = document.getElementById("btnBatt");
 const statusEl = document.getElementById("status");
 const hudEl = document.getElementById("hud");
@@ -441,6 +444,7 @@ function enableControls(){
   tglConnect.style.opacity = hasDevice ? "1.0" : "0.45";
 
   const connected = !!(gattServer && gattServer.connected && rxChar && txChar);
+  btnManual.disabled = !connected || manualMode;
   tglStream.disabled = !connected;
   tglStream.style.pointerEvents = connected ? "auto" : "none";
   tglStream.style.opacity = connected ? "1.0" : "0.45";
@@ -497,6 +501,7 @@ function bindDevice(device){
 function onDeviceDisconnected(){
   cancelAttempt();
   streaming = false;
+  manualMode = false;
   contactState = null;
   rxChar = txChar = gattServer = null;
   clearTimeout(contactReportTimer);
@@ -655,6 +660,7 @@ async function startStreaming(){
     imgPreview.style.display = "none";
     imgPreview.src = "";
 
+    manualMode = false;
     contactState = null;
     streaming = true;
     await writeCmd(CMD_AUTO);
@@ -709,6 +715,31 @@ tglStream.addEventListener("click", async () => {
   enableControls();
 });
 
+// Manual recovery mode turns off the lead-detection current in firmware.
+btnManual.addEventListener("click", async () => {
+  if (!rxChar || !gattServer || !gattServer.connected) return;
+  try {
+    cancelAttempt();
+    manualMode = true;
+    sessionComplete = false;
+    contactState = true;
+    clearTimeout(contactReportTimer);
+    byteBuf = [];
+    idxRaw = []; ecgRaw = []; sampleCount = 0;
+    fsEst = null; hrBpm = null; calibStartTime = null; calibStartCount = null;
+    calibrating = true;
+    await writeCmd(CMD_START);
+    streaming = true;
+    setStatus("Manual ECG: place fingers and keep still for 5 seconds");
+    enableControls();
+  } catch (_) {
+    manualMode = false;
+    contactState = null;
+    setStatus("Could not start manual ECG");
+    enableControls();
+  }
+});
+
 /* ================== Battery request ================== */
 btnBatt.addEventListener("click", async () => {
   if (!rxChar || !(gattServer && gattServer.connected)){
@@ -756,6 +787,7 @@ function onNotify(ev){
     const batt_i = byteBuf[off+4];
 
     if (ecg_i === -2147483648 && (batt_i === 0 || batt_i === 1)) {
+      if (manualMode) continue;
       const touching = batt_i === 1;
       clearTimeout(contactReportTimer);
       if (contactState !== touching) {
