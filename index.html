@@ -985,7 +985,7 @@ function onNotify(ev){
   }
 
   // calibration
-  if (streaming && contactState === true && !sessionComplete && fsEst === null){
+  if (streaming && contactState === true && !sessionComplete && fsEst === null && sampleCount > 0){
     if (calibStartTime === null){
       calibStartTime = performance.now() / 1000.0;
       calibStartCount = sampleCount;
