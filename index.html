@@ -335,6 +335,7 @@ const TINZR_BLE_TX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
 
 const DEVICE_PREFIX = "TinZr";
 const CMD_AUTO = new Uint8Array(["A".charCodeAt(0)]);
+const CMD_REARM = new Uint8Array(["R".charCodeAt(0)]);
 const CMD_START = new Uint8Array([ "S".charCodeAt(0) ]);
 const CMD_STOP  = new Uint8Array([ "E".charCodeAt(0) ]);
 const CMD_BATT  = new Uint8Array([ "B".charCodeAt(0), "A".charCodeAt(0), "T".charCodeAt(0) ]);
@@ -1161,6 +1162,7 @@ function beginAutomaticRecording(){
       cancelAttempt();
       sessionComplete = true;
       setStatus("Signal interrupted. Lift fingers and try again");
+      writeCmd(CMD_REARM).catch(() => setStatus("Signal interrupted. Reconnect to try again."));
       return;
     }
     const remaining = Math.max(0, Math.ceil(RECORD_DURATION_SEC - elapsed));
@@ -1168,6 +1170,8 @@ function beginAutomaticRecording(){
     else {
       sessionComplete = true;
       stopRecordingAndSaveImage();
+      // Restore the lead-off current and wait for finger release.
+      writeCmd(CMD_REARM).catch(() => setStatus("Recording saved. Reconnect to start another."));
     }
   };
   setStatus(`Recording ? ${RECORD_DURATION_SEC}s remaining`);
