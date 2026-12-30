@@ -383,6 +383,7 @@ const TINZR_BLE_RX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 const TINZR_BLE_TX_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
 
 const DEVICE_PREFIX = "TinZrECG";
+const LAST_DEVICE_KEY = "tinZrEcgLastDeviceId";
 const CMD_AUTO = new Uint8Array(["A".charCodeAt(0)]);
 const CMD_REARM = new Uint8Array(["R".charCodeAt(0)]);
 const CMD_START = new Uint8Array([ "S".charCodeAt(0) ]);
@@ -529,6 +530,15 @@ function showCountdown(seconds){
   countdownEl.setAttribute("aria-label", `${remaining} seconds remaining`);
 }
 
+// Device IDs are opaque browser-provided identifiers scoped to this site.
+// Storage can be blocked; name-based recovery and manual selection remain.
+function rememberDevice(device){
+  try { if (device.id) localStorage.setItem(LAST_DEVICE_KEY, device.id); } catch (_) {}
+}
+function rememberedDeviceId(){
+  try { return localStorage.getItem(LAST_DEVICE_KEY); } catch (_) { return null; }
+}
+
 /* ================== BLE: SELECT DEVICE ================== */
 btnFind.addEventListener("click", async () => {
   if (!webBleAvailable()){
@@ -546,6 +556,7 @@ btnFind.addEventListener("click", async () => {
       filters: [{ namePrefix: DEVICE_PREFIX }],
       optionalServices: [TINZR_BLE_SERVICE_UUID]
     });
+    rememberDevice(device);
 
     // Let an already-running reconnect finish before switching devices.
     if (connectionInProgress) await connectionAttemptDone;
@@ -609,16 +620,18 @@ async function connectAndStart(){
     const ok = await connectDevice();
     setToggle(tglConnect, ok);
     if (!ok) {
-      needsDeviceSelection = true;
-      setStatus("Connection failed. Select TinZrECG to try again.");
+      needsDeviceSelection = false;
+      setStatus("Connection failed. Retrying...");
+      scheduleReconnect();
       return;
     }
     const started = await startStreaming();
     setToggle(tglStream, started);
     if (!started) {
-      needsDeviceSelection = true;
-      setStatus("Connected, but ECG did not start. Select TinZrECG to retry.");
+      needsDeviceSelection = false;
+      setStatus("ECG did not start. Reconnecting...");
       try { await disconnectDevice(); } catch (_) {}
+      scheduleReconnect();
     }
   } finally { connectionInProgress = false; enableControls(); finishAttempt(); }
 }
@@ -627,7 +640,9 @@ async function restoreDevice(){
   try {
     if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
     const devices = await withTimeout(navigator.bluetooth.getDevices(), 5000, "Device lookup timed out");
-    const device = devices.find(d => d.name && d.name.startsWith(DEVICE_PREFIX));
+    const lastId = rememberedDeviceId();
+    const device = (lastId && devices.find(d => d.id === lastId)) ||
+      devices.find(d => d.name && d.name.startsWith(DEVICE_PREFIX));
     if (device && !devicePickerOpen) { bindDevice(device); await connectAndStart(); }
   } catch (_) {
     needsDeviceSelection = true;
