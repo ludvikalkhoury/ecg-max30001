@@ -1224,9 +1224,15 @@ function drawPlot(t, y, peaksIdx, sweepPhaseSec=null){
   // The dots are a visual backdrop; their displacement never changes the data.
   function drawDots(traceY = null){
     const spacing = 18;
-    for (let x = left; x <= left + plotW; x += spacing){
+    const columns = Math.max(1, Math.floor((w - 2 * spacing) / spacing) + 1);
+    const rows = Math.max(1, Math.floor((h - 2 * spacing) / spacing) + 1);
+    const firstX = (w - (columns - 1) * spacing) / 2;
+    const firstY = (h - (rows - 1) * spacing) / 2;
+    for (let col = 0; col < columns; col++){
+      const x = firstX + col * spacing;
       const trace = traceY ? traceY[Math.round(x - left)] : undefined;
-      for (let dotY = top + 8; dotY <= top + plotH; dotY += spacing){
+      for (let row = 0; row < rows; row++){
+        const dotY = firstY + row * spacing;
         const distance = trace === undefined ? Infinity : dotY - trace;
         const influence = Math.exp(-(distance * distance) / (2 * 36 * 36));
         const shiftedY = dotY + Math.sign(distance || 1) * influence * 5;
