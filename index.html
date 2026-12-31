@@ -326,6 +326,12 @@
   .contactPromptText { position:relative; margin-top:-18px; font-size:clamp(14px, 3.4vw, 17px); font-weight:600; letter-spacing:-.02em; color:#f6f1f7; text-align:center; text-shadow:0 2px 16px #000; }
   @media(prefers-reduced-motion:reduce) { .contactPrompt, .contactPromptInner { transition:none; } }
 
+
+  .heartRate { position:absolute; top:14px; left:14px; z-index:1; display:flex; align-items:baseline; gap:5px; padding:7px 10px; border-radius:999px; background:rgba(27,23,30,.82); color:#f7f2f5; font-variant-numeric:tabular-nums; pointer-events:none; }
+  .heartRateIcon { color:#ff6275; font-size:13px; }
+  .heartRateValue { font-size:17px; font-weight:700; letter-spacing:-.03em; }
+  .heartRateUnit { color:#bfb4bd; font-size:10px; font-weight:650; letter-spacing:.06em; }
+
 </style>
 </head>
 
@@ -375,6 +381,11 @@
   </div>
 
   <div class="plotWrap">
+    <div class="heartRate" id="heartRate" role="img" aria-label="Estimated heart rate unavailable" hidden>
+      <span class="heartRateIcon" aria-hidden="true">&#9829;</span>
+      <span class="heartRateValue" id="heartRateValue">--</span>
+      <span class="heartRateUnit">BPM</span>
+    </div>
     <div class="countdown" id="countdown" hidden aria-label="Recording time remaining">
       <svg class="countdownRing" viewBox="0 0 48 48" aria-hidden="true">
         <circle class="countdownTrack" cx="24" cy="24" r="20"></circle>
@@ -484,6 +495,8 @@ const tglStream = document.getElementById("tglStream");
 const tglRecord = document.getElementById("tglRecord");
 const btnBatt = document.getElementById("btnBatt");
 const statusEl = document.getElementById("status");
+const heartRateEl = document.getElementById("heartRate");
+const heartRateValue = document.getElementById("heartRateValue");
 const countdownEl = document.getElementById("countdown");
 const countdownValue = document.getElementById("countdownValue");
 const countdownProgress = document.getElementById("countdownProgress");
@@ -643,7 +656,14 @@ function enableControls(){
   tglRecord.style.opacity = (connected && streaming && contactState === true) ? "1.0" : "0.45";
 }
 
-function updateHud(){ /* Display stays clear while waiting. */ }
+function updateHud(){
+  const show = streaming && contactState === true && !calibrating && fsEst !== null;
+  heartRateEl.hidden = !show;
+  const bpm = Number.isFinite(hrBpm) && hrBpm > 0 ? Math.round(hrBpm) : null;
+  const value = bpm === null ? "--" : String(bpm);
+  if (heartRateValue.textContent !== value) heartRateValue.textContent = value;
+  heartRateEl.setAttribute("aria-label", bpm === null ? "Estimated heart rate unavailable" : `Estimated heart rate ${bpm} beats per minute`);
+}
 
 function showCountdown(seconds){
   const remaining = Math.max(0, Math.ceil(seconds));
