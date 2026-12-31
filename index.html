@@ -331,11 +331,6 @@
   .heartRateIcon { color:#ff6275; font-size:13px; }
   .heartRateValue { font-size:17px; font-weight:700; letter-spacing:-.03em; }
   .heartRateUnit { color:#bfb4bd; font-size:10px; font-weight:650; letter-spacing:.06em; }
-  .signalQuality { display:inline-flex; align-items:center; gap:5px; margin-left:3px; padding-left:9px; border-left:1px solid rgba(255,255,255,.14); color:#c1b8c1; font-size:10px; font-weight:650; white-space:nowrap; }
-  .signalQualityDot { width:6px; height:6px; border-radius:50%; background:#aaa1aa; }
-  .signalQuality[data-state="steady"] .signalQualityDot { background:#78dcb4; }
-  .signalQuality[data-state="low"] .signalQualityDot, .signalQuality[data-state="noisy"] .signalQualityDot { background:#ff9e84; }
-
 
 </style>
 </head>
@@ -390,7 +385,6 @@
       <span class="heartRateIcon" aria-hidden="true">&#9829;</span>
       <span class="heartRateValue" id="heartRateValue">--</span>
       <span class="heartRateUnit">BPM</span>
-      <span class="signalQuality" id="signalQuality" data-state="checking"><span class="signalQualityDot" aria-hidden="true"></span><span>Signal:</span><span id="signalQualityText">Checking</span></span>
     </div>
     <div class="countdown" id="countdown" hidden aria-label="Recording time remaining">
       <svg class="countdownRing" viewBox="0 0 48 48" aria-hidden="true">
@@ -467,7 +461,6 @@ const flipSign = 1.0; // Preserve the viewer's default ECG polarity.
 let battPct = null;
 let fsEst = null;
 let hrBpm = null;
-let signalQuality = "checking";
 
 let byteBuf = []; // raw incoming bytes (array of 0..255)
 
@@ -504,8 +497,6 @@ const btnBatt = document.getElementById("btnBatt");
 const statusEl = document.getElementById("status");
 const heartRateEl = document.getElementById("heartRate");
 const heartRateValue = document.getElementById("heartRateValue");
-const signalQualityEl = document.getElementById("signalQuality");
-const signalQualityText = document.getElementById("signalQualityText");
 const countdownEl = document.getElementById("countdown");
 const countdownValue = document.getElementById("countdownValue");
 const countdownProgress = document.getElementById("countdownProgress");
@@ -668,15 +659,10 @@ function enableControls(){
 function updateHud(){
   const show = streaming && contactState === true && !calibrating && fsEst !== null;
   heartRateEl.hidden = !show;
-  const quality = show ? signalQuality : "checking";
-  const labels = {checking:"Checking", steady:"Steady", low:"Low signal", noisy:"Noisy"};
-  const bpm = quality === "steady" && Number.isFinite(hrBpm) && hrBpm > 0 ? Math.round(hrBpm) : null;
+  const bpm = Number.isFinite(hrBpm) && hrBpm > 0 ? Math.round(hrBpm) : null;
   const value = bpm === null ? "--" : String(bpm);
   if (heartRateValue.textContent !== value) heartRateValue.textContent = value;
-  if (signalQualityText.textContent !== labels[quality]) signalQualityText.textContent = labels[quality];
-  signalQualityEl.dataset.state = quality;
-  const rateDescription = bpm === null ? "Estimated heart rate unavailable" : `Estimated heart rate ${bpm} beats per minute`;
-  heartRateEl.setAttribute("aria-label", `${rateDescription}; signal check ${labels[quality]}`);
+  heartRateEl.setAttribute("aria-label", bpm === null ? "Estimated heart rate unavailable" : `Estimated heart rate ${bpm} beats per minute`);
 }
 
 function showCountdown(seconds){
@@ -953,7 +939,6 @@ async function startStreaming(){
     recBattRaw = [];
 
     hrBpm = null;
-    signalQuality = "checking";
     updateHud();
 
     // hide old saved preview
@@ -1058,7 +1043,7 @@ function onNotify(ev){
       if (contactState !== touching) {
         contactState = touching;
         idxRaw = []; ecgRaw = []; sampleCount = 0;
-        fsEst = null; hrBpm = null; signalQuality = "checking";
+        fsEst = null; hrBpm = null;
         calibStartTime = null; calibStartCount = null;
         calibrating = touching;
         if (!touching) {
@@ -1203,32 +1188,6 @@ function updateHrAndPeaks(t, y){
   hrBpm = rrMed > 0 ? (60.0 / rrMed) : null;
 
   return peaks;
-}
-
-// A basic visual signal check, not a clinical quality assessment. These tests
-// can identify obvious flat, clipped, or high-frequency-noise-dominated data;
-// passing them cannot prove good electrode contact or a valid ECG.
-function assessSignalQuality(samples, peaks){
-  if (!samples || samples.length < FS_RESAMP_HZ) return "checking";
-  let low = Infinity, high = -Infinity, mean = 0, clipped = 0;
-  for (const value of samples){
-    if (!Number.isFinite(value)) return "low";
-    low = Math.min(low, value);
-    high = Math.max(high, value);
-    mean += value;
-    if (Math.abs(value) >= 129000) clipped++;
-  }
-  if (high - low < 8 || clipped / samples.length >= .05) return "low";
-  mean /= samples.length;
-  let energy = 0, differences = 0;
-  for (let i = 0; i < samples.length; i++){
-    const value = samples[i] - mean;
-    energy += value * value;
-    if (i){ const delta = samples[i] - samples[i - 1]; differences += delta * delta; }
-  }
-  if (energy > 0 && Math.sqrt(differences / energy) > 1.0) return "noisy";
-  if (!peaks || peaks.length < 2 || !Number.isFinite(hrBpm) || hrBpm <= 0) return "checking";
-  return "steady";
 }
 
 /* ================== Plot (Canvas) ================== */
@@ -1451,8 +1410,6 @@ function updateLoop(){
   }
 
   const peaks = updateHrAndPeaks(tDs, yDs);
-  signalQuality = assessSignalQuality(yDs, peaks);
-  updateHud();
   const sweepPhase = (idxLast / fsRaw) % WINDOW_SEC;
   drawPlot(tDs, yDs, peaks, sweepPhase);
 }
